@@ -185,19 +185,10 @@
   }
   function ausschalten() {
     try {
-      localStorage.removeItem(ZUGANG);
+      localStorage.removeItem(ZUGANG); localStorage.removeItem(FAMILIE);
       for (const t of opt.teile) localStorage.removeItem(metaKey(t.datei));
     } catch (e) { /* egal */ }
     status = { text: '', fehler: false };
-  }
-
-  // Schlüssel über den Link aus dem QR-Code (…#abgleich=SCHLÜSSEL) – danach sofort aus der Adresse entfernen
-  function ausLink() {
-    const m = /[#&]abgleich=([^&]+)/.exec(location.hash || '');
-    if (!m) return null;
-    const t = /[#&]testapi=([^&]+)/.exec(location.hash); // nur zum Testen auf diesem PC
-    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* egal */ }
-    return { token: decodeURIComponent(m[1]), api: t && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? decodeURIComponent(t[1]) : undefined };
   }
 
   async function start(o) {
@@ -208,14 +199,54 @@
       else if (Date.now() - zuletzt > 15000) abgleichen('zurueck');
     });
     window.addEventListener('online', () => abgleichen('online'));
-    const neu = ausLink();
-    if (neu) { await einschalten(neu.token, neu.api); karteAuffrischen(); }
+    if (/[#&]abgleich=/.test(location.hash || '')) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* egal */ } } // alter Verbindungslink: Schlüssel aus der Adresse entfernen
     if (!zugang()) { bereit = true; return; }
     try { await ersterAbgleich(t => confirm(t)); } catch (e) { /* offline – später */ }
     await abgleichen('start');
     bereit = true;
     for (const d of spaeter) geaendert(d);
     spaeter.clear();
+  }
+
+  // ---------- Familiencode: kurzer Code statt langem Schlüssel ----------
+  // Der Schlüssel liegt mit dem Code verschlüsselt (PBKDF2 + AES-GCM) als familie.json öffentlich bei Mundwerk.
+  // Ohne Code ist die Datei nutzlos; 10 Zeichen aus 30 ≈ 49 Bit, dazu 600 000 PBKDF2-Runden.
+  const FAMILIE = 'abgleich-familiencode';
+  const ZEICHEN = 'ABCDEFGHJKMNPQRSTVWXYZ23456789';
+  const RUNDEN = 600000;
+  const familieUrl = () => /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '/familie.json' : 'https://deutsch-ueben.github.io/mundwerk/familie.json';
+  function codeNeu() {
+    const b = crypto.getRandomValues(new Uint8Array(10)); let c = '';
+    for (const x of b) c += ZEICHEN[x % ZEICHEN.length];
+    return c.slice(0, 4) + '-' + c.slice(4, 8) + '-' + c.slice(8);
+  }
+  function codeNorm(s) {
+    const c = String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, ''); // Codes enthalten nie 0, O, 1, I, L, U (leicht zu verwechseln)
+    if (c.length !== 10 || ![...c].every(z => ZEICHEN.includes(z))) return null;
+    return c.slice(0, 4) + '-' + c.slice(4, 8) + '-' + c.slice(8);
+  }
+  const bytesB64 = b => btoa(String.fromCharCode.apply(null, b));
+  const b64Bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function codeSchluessel(code, salz, runden) {
+    const basis = await crypto.subtle.importKey('raw', new TextEncoder().encode(code.replace(/-/g, '')), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salz, iterations: runden, hash: 'SHA-256' }, basis, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  async function familieDatei(code, z) {
+    const salz = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const k = await codeSchluessel(code, salz, RUNDEN);
+    const inhalt = new TextEncoder().encode(JSON.stringify({ token: z.token, api: z.api }));
+    const geheim = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, k, inhalt));
+    return JSON.stringify({ art: 'familiencode', v: 1, runden: RUNDEN, salz: bytesB64(salz), iv: bytesB64(iv), daten: bytesB64(geheim) });
+  }
+  async function familieLesen(code) {
+    let f;
+    try { const r = await fetch(familieUrl(), { cache: 'no-store' }); if (r.status === 404) throw new AbgleichFehler('Es gibt noch keinen Familiencode. Bitte zuerst an einem verbundenen Gerät „Familiencode erstellen“ und die Datei familie.json hochladen.', 404); f = await r.json(); }
+    catch (e) { if (e instanceof AbgleichFehler) throw e; throw new AbgleichFehler('Kein Internet – der Familiencode lässt sich gerade nicht prüfen.', 'netz'); }
+    try {
+      const k = await codeSchluessel(code, b64Bytes(f.salz), f.runden);
+      const klar = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64Bytes(f.iv) }, k, b64Bytes(f.daten));
+      return JSON.parse(new TextDecoder().decode(klar));
+    } catch (e) { throw new AbgleichFehler('Der Familiencode stimmt nicht. Bitte nochmal genau vergleichen (nur Großbuchstaben und Ziffern 2–9).', 'code'); }
   }
 
   // ---------- Karte im Elternbereich ----------
@@ -228,10 +259,26 @@
     const kopf = `<h3 style="margin:0 0 6px">🔄 Abgleich zwischen Geräten</h3>
       <p style="margin:0 0 8px">Ist er an, haben PC und Tablet denselben Spielstand. Der Spielstand liegt dann zusätzlich in einer privaten Ablage bei GitHub (Konto deutsch-ueben). Bitte nicht gleichzeitig auf zwei Geräten spielen – sonst gilt der zuletzt gespeicherte Stand.</p>`;
     if (!z) {
-      el.innerHTML = kopf + `<p style="margin:0 0 6px"><b>Aus.</b> Zum Einschalten den Schlüssel einfügen. Am Tablet geht es leichter mit dem QR-Code vom PC (dort „📱 Tablet verbinden“).</p>
+      el.innerHTML = kopf + `<p style="margin:0 0 6px"><b>Aus.</b> Zum Einschalten den <b>Familiencode</b> eintippen (steht auf deinem Zettel, z. B. KX7Q-M4RT-9B).</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <input type="text" id="abgCode" placeholder="Familiencode" autocomplete="off" spellcheck="false" autocapitalize="characters" style="flex:1;min-width:180px;font-size:20px;letter-spacing:2px;font-family:monospace;text-transform:uppercase;padding:8px;border-radius:8px;border:1px solid #bbb">
+          <button class="knopf" id="abgCodeEin">Einschalten</button></div>
+        <details style="margin-top:10px"><summary>Noch kein Familiencode? Mit dem Schlüssel einschalten</summary>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:6px">
           <input type="text" id="abgSchluessel" placeholder="Schlüssel (github_pat_…)" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px;font-size:14px;font-family:monospace;padding:8px;border-radius:8px;border:1px solid #bbb">
-          <button class="knopf" id="abgEin">Einschalten</button></div>`;
+          <button class="knopf" id="abgEin">Einschalten</button></div></details>`;
+      el.querySelector('#abgCodeEin').onclick = async () => {
+        const knopf = el.querySelector('#abgCodeEin');
+        const code = codeNorm(el.querySelector('#abgCode').value);
+        if (!code) { alert('Der Familiencode hat 10 Zeichen (Buchstaben und Ziffern), z. B. KX7Q-M4RT-9B. Bitte nochmal nachschauen.'); return; }
+        knopf.disabled = true; knopf.textContent = 'Wird geprüft …';
+        let z2;
+        try { z2 = await familieLesen(code); }
+        catch (e) { alert(e.message); knopf.disabled = false; knopf.textContent = 'Einschalten'; return; }
+        schreib(FAMILIE, code);
+        await einschalten(z2.token, z2.api);
+        karteAuffrischen();
+      };
       el.querySelector('#abgEin').onclick = async () => {
         const v = el.querySelector('#abgSchluessel').value.replace(/\s+/g, '');
         if (!v) { alert('Bitte zuerst den Schlüssel einfügen.'); return; }
@@ -245,112 +292,37 @@
       };
       return;
     }
+    const fc = lies(FAMILIE, '');
     el.innerHTML = kopf + `<p style="margin:0 0 8px"><b>✅ An.</b> <span style="color:${status.fehler ? '#c0392b' : 'inherit'}">${esc(status.text || 'Wird abgeglichen …')}</span></p>
+      <p style="margin:0 0 8px">${fc ? `👪 Familiencode: <b style="font-family:monospace;font-size:20px;letter-spacing:2px">${esc(fc)}</b><br><span style="font-size:90%">Neues Gerät verbinden: dort den Link öffnen, unter „Abgleich“ diesen Code eintippen.</span>`
+        : 'Noch kein Familiencode. Mit „👪 Familiencode erstellen“ bekommst du einen kurzen Code, mit dem du jedes neue Gerät verbinden kannst.'}</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="knopf" id="abgJetzt">🔄 Jetzt abgleichen</button>
-        <button class="knopf" id="abgQR">📱 Tablet verbinden</button>
-        <button class="knopf" id="abgLink">🔗 Verbindungslink kopieren</button>
+        <button class="knopf" id="abgFamilie">👪 ${fc ? 'Neuen Familiencode erstellen' : 'Familiencode erstellen'}</button>
         <button class="knopf" id="abgAus" style="background:#888">Ausschalten</button></div>
-      <div id="abgQRBild" style="margin-top:10px"></div>`;
+      <div id="abgFamilieInfo" style="margin-top:10px"></div>`;
     el.querySelector('#abgJetzt').onclick = () => { status.text = 'Wird abgeglichen …'; karteAuffrischen(); abgleichen('knopf'); };
+    el.querySelector('#abgFamilie').onclick = async () => {
+      if (fc && !confirm(`Einen neuen Familiencode erstellen? Der bisherige Code (${fc}) funktioniert dann nicht mehr, sobald die neue Datei hochgeladen ist. Bereits verbundene Geräte bleiben verbunden.`)) return;
+      const code = codeNeu();
+      const datei = await familieDatei(code, z);
+      schreib(FAMILIE, code);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([datei], { type: 'application/json' })); a.download = 'familie.json';
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+      karteAuffrischen();
+      karteEl.querySelector('#abgFamilieInfo').innerHTML = `<div style="border:2px solid #2e7d32;border-radius:10px;padding:10px">
+        <p style="margin:0 0 6px"><b>Dein Familiencode:</b></p>
+        <p style="margin:0 0 8px;font-family:monospace;font-size:28px;letter-spacing:3px;font-weight:bold">${esc(code)}</p>
+        <p style="margin:0 0 6px">1. Den Code <b>aufschreiben</b> und gut aufheben.</p>
+        <p style="margin:0">2. Die Datei <b>familie.json</b> ist jetzt im Download-Ordner. Sie muss <b>einmal</b> zu Mundwerk auf GitHub (Ablage mundwerk → „Add file“ → „Upload files“). Erst danach funktioniert der Code auf anderen Geräten. Die Datei enthält den Schlüssel nur verschlüsselt, ohne den Code ist sie nutzlos.</p></div>`;
+    };
     el.querySelector('#abgAus').onclick = () => {
       if (!confirm('Abgleich auf diesem Gerät ausschalten? Der Spielstand bleibt hier erhalten, wird aber nicht mehr mit den anderen Geräten abgeglichen.')) return;
       ausschalten(); karteAuffrischen();
     };
-    el.querySelector('#abgLink').onclick = async () => {
-      const ziel = el.querySelector('#abgQRBild'); ziel.dataset.art = 'link';
-      const link = opt.link + '#abgleich=' + encodeURIComponent(z.token);
-      const hinweis = `<p style="margin:6px 0">Diesen Link am anderen Gerät im Browser öffnen (Chrome oder Edge). Dann ist der Abgleich dort an, für Mundwerk und Lernmon. Am besten über einen USB-Stick hinüberbringen, z. B. als Textdatei. <b>Nicht per E-Mail oder Messenger verschicken und niemandem zeigen</b>: Der Link enthält den Schlüssel.</p>`;
-      let kopiert = false;
-      try { await navigator.clipboard.writeText(link); kopiert = true; } catch (e) { /* z. B. ohne https */ }
-      ziel.innerHTML = (kopiert ? '<p style="margin:0"><b>✅ Kopiert.</b> Jetzt mit Strg+V einfügen, z. B. in eine Textdatei auf dem USB-Stick.</p>'
-        : '<p style="margin:0">Kopieren ging hier nicht automatisch. Bitte den Link unten markieren (Strg+A) und kopieren (Strg+C).</p>')
-        + `<input type="text" readonly value="${esc(link)}" style="width:100%;box-sizing:border-box;margin-top:6px;font-family:monospace;font-size:13px;padding:6px;border-radius:6px;border:1px solid #bbb">` + hinweis;
-      const feld = ziel.querySelector('input'); feld.onfocus = () => feld.select(); if (!kopiert) { feld.focus(); feld.select(); }
-    };
-    el.querySelector('#abgQR').onclick = () => {
-      const ziel = el.querySelector('#abgQRBild');
-      if (ziel.dataset.art === 'qr') { ziel.innerHTML = ''; ziel.dataset.art = ''; return; }
-      ziel.dataset.art = 'qr';
-      const link = opt.link + '#abgleich=' + encodeURIComponent(z.token);
-      ziel.innerHTML = `<p style="margin:0 0 6px">Mit der <b>Kamera des Tablets</b> diesen Code scannen und den Link öffnen. Dann ist der Abgleich dort an (gilt für Mundwerk und Lernmon). <b>Den Code niemandem sonst zeigen</b> – er enthält den Schlüssel.</p>
-        <div style="background:#fff;padding:8px;border-radius:8px;max-width:400px">${qrSvg(link, 6)}</div>`;
-    };
   }
 
-  // ---------- QR-Code (Byte-Modus, Fehlerkorrektur M, Version 1–20) ----------
-  function qrSvg(text, px) {
-    const m = qrMatrix(new TextEncoder().encode(text)); const n = m.length, rand = 4, g = n + 2 * rand;
-    let pfad = '';
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m[y][x]) pfad += `M${x + rand} ${y + rand}h1v1h-1z`;
-    return `<svg xmlns="http://www.w3.org/2000/svg" style="display:block;width:${g * px}px;max-width:100%;height:auto" viewBox="0 0 ${g} ${g}" shape-rendering="crispEdges"><rect width="${g}" height="${g}" fill="#fff"/><path d="${pfad}" fill="#000"/></svg>`;
-  }
-  function qrMatrix(bytes) {
-    // Tabellen für Fehlerkorrektur M (Index = Version)
-    const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26, 30, 22, 22, 24, 24, 28, 28, 26, 26, 26];
-    const BLOECKE = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16];
-    const roh = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const a = Math.floor(v / 7) + 2; r -= (25 * a - 10) * a - 55; if (v >= 7) r -= 36; } return r; };
-    const datenCW = v => Math.floor(roh(v) / 8) - ECC[v] * BLOECKE[v];
-    let ver = 2; // ab Version 2 (mit Ausrichtungsmuster) lesen Kameras zuverlässiger
-    for (; ver <= 20; ver++) { const bits = 4 + (ver < 10 ? 8 : 16) + 8 * bytes.length; if (bits <= datenCW(ver) * 8) break; }
-    if (ver > 20) throw new Error('Text zu lang für den QR-Code');
-    // Bitfolge
-    const bb = []; const add = (wert, n) => { for (let i = n - 1; i >= 0; i--) bb.push((wert >>> i) & 1); };
-    add(4, 4); add(bytes.length, ver < 10 ? 8 : 16); for (const b of bytes) add(b, 8);
-    const kap = datenCW(ver) * 8;
-    add(0, Math.min(4, kap - bb.length)); add(0, (8 - bb.length % 8) % 8);
-    for (let p = 0xEC; bb.length < kap; p ^= 0xEC ^ 0x11) add(p, 8);
-    const daten = []; for (let i = 0; i < bb.length; i += 8) { let b = 0; for (let j = 0; j < 8; j++) b = (b << 1) | bb[i + j]; daten.push(b); }
-    // Reed-Solomon
-    const mul = (x, y) => { let z = 0; for (let i = 7; i >= 0; i--) { z = (z << 1) ^ ((z >>> 7) * 0x11D); z ^= ((y >>> i) & 1) * x; } return z & 0xFF; };
-    const grad = ECC[ver];
-    const teiler = new Array(grad).fill(0); teiler[grad - 1] = 1; let wurzel = 1;
-    for (let i = 0; i < grad; i++) { for (let j = 0; j < grad; j++) { teiler[j] = mul(teiler[j], wurzel); if (j + 1 < grad) teiler[j] ^= teiler[j + 1]; } wurzel = mul(wurzel, 0x02); }
-    const rest = d => { const r = new Array(grad).fill(0); for (const b of d) { const f = b ^ r.shift(); r.push(0); teiler.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; };
-    const nB = BLOECKE[ver], rohCW = Math.floor(roh(ver) / 8), kurz = nB - rohCW % nB, kurzLen = Math.floor(rohCW / nB);
-    const bloecke = []; for (let i = 0, k = 0; i < nB; i++) { const d = daten.slice(k, k + kurzLen - grad + (i < kurz ? 0 : 1)); k += d.length; const e = rest(d); if (i < kurz) d.push(0); bloecke.push(d.concat(e)); }
-    const cw = []; for (let i = 0; i < bloecke[0].length; i++) bloecke.forEach((b, j) => { if (i !== kurzLen - grad || j >= kurz) cw.push(b[i]); });
-    // Matrix
-    const n = ver * 4 + 17;
-    const mod = Array.from({ length: n }, () => new Array(n).fill(false)), fn = Array.from({ length: n }, () => new Array(n).fill(false));
-    const setz = (x, y, d) => { mod[y][x] = d; fn[y][x] = true; };
-    for (let i = 0; i < n; i++) { setz(6, i, i % 2 === 0); setz(i, 6, i % 2 === 0); }
-    const finder = (x, y) => { for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const d = Math.max(Math.abs(dx), Math.abs(dy)), xx = x + dx, yy = y + dy; if (xx >= 0 && xx < n && yy >= 0 && yy < n) setz(xx, yy, d !== 2 && d !== 4); } };
-    finder(3, 3); finder(n - 4, 3); finder(3, n - 4);
-    if (ver > 1) {
-      const anz = Math.floor(ver / 7) + 2, schritt = Math.ceil((ver * 4 + 4) / (anz * 2 - 2)) * 2, pos = [6];
-      for (let p = n - 7; pos.length < anz; p -= schritt) pos.splice(1, 0, p);
-      pos.forEach((a, i) => pos.forEach((b, j) => { if ((i === 0 && j === 0) || (i === 0 && j === anz - 1) || (i === anz - 1 && j === 0)) return; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) setz(a + dx, b + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); }));
-    }
-    const format = maske => {
-      const d = (0 << 3) | maske; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537);
-      const bits = ((d << 10) | r) ^ 0x5412; const b = i => ((bits >>> i) & 1) === 1;
-      for (let i = 0; i <= 5; i++) setz(8, i, b(i));
-      setz(8, 7, b(6)); setz(8, 8, b(7)); setz(7, 8, b(8));
-      for (let i = 9; i < 15; i++) setz(14 - i, 8, b(i));
-      for (let i = 0; i < 8; i++) setz(n - 1 - i, 8, b(i));
-      for (let i = 8; i < 15; i++) setz(8, n - 15 + i, b(i));
-      setz(8, n - 8, true);
-    };
-    format(0);
-    if (ver >= 7) {
-      let r = ver; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25);
-      const bits = (ver << 12) | r;
-      for (let i = 0; i < 18; i++) { const bit = ((bits >>> i) & 1) === 1, a = n - 11 + i % 3, b = Math.floor(i / 3); setz(a, b, bit); setz(b, a, bit); }
-    }
-    let i = 0;
-    for (let rechts = n - 1; rechts >= 1; rechts -= 2) {
-      if (rechts === 6) rechts = 5;
-      for (let v = 0; v < n; v++) for (let j = 0; j < 2; j++) {
-        const x = rechts - j, hoch = ((rechts + 1) & 2) === 0, y = hoch ? n - 1 - v : v;
-        if (!fn[y][x] && i < cw.length * 8) { mod[y][x] = ((cw[i >>> 3] >>> (7 - (i & 7))) & 1) === 1; i++; }
-      }
-    }
-    const MASKE = 0; // Maske 0: (x + y) gerade
-    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!fn[y][x] && (x + y) % 2 === 0) mod[y][x] = !mod[y][x];
-    format(MASKE);
-    return mod;
-  }
-
-  window.Abgleich = { start, geaendert, karte, abgleichen, an: () => !!zugang(), _qrMatrix: qrMatrix, _qrSvg: qrSvg };
+  window.Abgleich = { start, geaendert, karte, abgleichen, an: () => !!zugang(),
+    _codeNeu: codeNeu, _codeNorm: codeNorm, _familieDatei: familieDatei, _familieLesen: familieLesen };
 })();
