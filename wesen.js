@@ -47,7 +47,8 @@ const FAMILIEN = [
   { key: 'bogi',    element: 'bogen',   namen: ['Bogi', 'Bogolino', 'Regenbogolin'],    farbe: '#ffffff', bauch: '#ffeefa', akzent: '#ff6fb5', form: 'birne', ohren: 'hase' },
 ];
 
-const ENTWICKLUNG = [1, 4, 9]; // ab diesem Level: Stufe 1, 2, 3
+const ENTWICKLUNG = [1, 8, 16]; // ab diesem Level: Stufe 1, 2, 3 (bis 28. November 2026: 1, 4, 9 – Wunsch: später entwickeln)
+const ENTWICKLUNG_ALT = [1, 4, 9]; // nur für die einmalige Übernahme: schon erreichte Stufen bleiben
 
 function familie(key) { return FAMILIEN.find(f => f.key === key); }
 
@@ -86,7 +87,9 @@ function zeichneWesen(key, stufe = 1, opt = {}) {
   const F = familie(key);
   const st = Math.min(4, Math.max(1, stufe));
   const basis = F.farbe;
-  const c = basis === '#ffffff' ? basis : st === 1 ? mischen(basis, '#ffffff', .25) : st === 2 ? basis : st === 3 ? farbDreh(basis, 12, .9) : farbDreh(basis, -14, .72);
+  let c = basis === '#ffffff' ? basis : st === 1 ? mischen(basis, '#ffffff', .25) : st === 2 ? basis : st === 3 ? farbDreh(basis, 12, .9) : farbDreh(basis, -14, .72);
+  // Riesenform (nach sehr guten Runden, für ein paar Runden): kräftigere, verschobene Farbe
+  if (opt.riesig) c = farbDreh(c === '#ffffff' ? '#f3d2ff' : c, 30, .8);
   const cb = st >= 3 ? mischen(F.bauch, '#ffffff', .15) : F.bauch, ca = F.akzent, cd = dunkler(c === '#ffffff' ? '#e8d9f2' : c, 0.72);
   const rand = c === '#ffffff' ? '#c9b6dd' : cd;
   // Körpermaße je Form und Stufe
@@ -99,6 +102,16 @@ function zeichneWesen(key, stufe = 1, opt = {}) {
   const linie = `stroke="${rand}" stroke-width="3" stroke-linejoin="round"`;
 
   // --- hinten: Schweif, Flügel, Aura ---
+  if (opt.riesig) {
+    // Riesenform: großer Energiekranz mit Blitzen
+    let d = '';
+    for (let i = 0; i < 32; i++) { const w = i * Math.PI / 16, r2 = i % 2 ? ry + 28 : ry + 54; d += (i ? 'L' : 'M') + (cx + Math.cos(w) * r2).toFixed(1) + ' ' + (cy + Math.sin(w) * r2).toFixed(1); }
+    teile.hinten += `<circle cx="${cx}" cy="${cy}" r="${ry + 48}" fill="#ff3d7f" opacity=".22"/><path d="${d}z" fill="#ffb000" opacity=".45"/><circle cx="${cx}" cy="${cy}" r="${ry + 24}" fill="#ffe14d" opacity=".35"/>`;
+    for (let i = 0; i < 4; i++) {
+      const w = Math.PI / 4 + i * Math.PI / 2, bx = cx + Math.cos(w) * (rx + 38), by = cy + Math.sin(w) * (ry + 32);
+      teile.hinten += `<path d="M${bx} ${by - 14} l-7 13 h7 l-5 13 l13 -17 h-7 l5 -9 z" fill="#fff36b" stroke="#ff7a00" stroke-width="2" stroke-linejoin="round"/>`;
+    }
+  }
   if (st === 4 && opt.aura !== false) {
     // Mega: Strahlenkranz
     let d = '';
@@ -249,7 +262,14 @@ function zeichneWesen(key, stufe = 1, opt = {}) {
     if (st === 4) teile.vorne += `<circle cx="${cx}" cy="${kyy - 4}" r="4" fill="#e74c3c"/><circle cx="${cx - 10}" cy="${kyy - 3}" r="2.6" fill="#2d8ee6"/><circle cx="${cx + 10}" cy="${kyy - 3}" r="2.6" fill="#3fae4a"/>`;
   }
 
-  return `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${stufenName(F, st)}"><g transform="${st === 4 ? 'translate(15 20) scale(.85)' : 'translate(9 12) scale(.91)'}">${teile.hinten}${teile.koerper}${teile.vorne}</g></svg>`;
+  // Riesenform: Kampfstreifen auf den Wangen, leuchtende Augen
+  if (opt.riesig) for (const s of [-1, 1]) {
+    const wx = cx + s * (ax + ar * 1.4);
+    teile.vorne += `<path d="M${wx - 7} ${kopfY + ar * 1.1} l${4} ${5} l${4} ${-5} l${4} ${5}" fill="none" stroke="#ff2d6f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<circle cx="${cx + s * ax}" cy="${kopfY}" r="${ar * 1.35}" fill="none" stroke="#ffe14d" stroke-width="2.5" opacity=".8"/>`;
+  }
+  const trans = opt.riesig ? 'translate(-6 -2) scale(1.06)' : st === 4 ? 'translate(15 20) scale(.85)' : 'translate(9 12) scale(.91)';
+  return `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${opt.riesig ? 'Riesen-' : ''}${stufenName(F, st)}"${opt.riesig ? ' style="overflow:visible"' : ''}><g transform="${trans}">${teile.hinten}${teile.koerper}${teile.vorne}</g></svg>`;
 }
 
 function note(x, y, g, farbe) {

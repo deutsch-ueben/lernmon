@@ -9,6 +9,7 @@ function neuerStand() {
   return {
     version: 1, klasse: null, partner: null, wesen: {}, leckerli: 0, sterne: {}, gespielt: {},
     verlauf: [], fehler: [], schreibheft: [], mixTage: {}, neuesLob: 0, spitznamen: {}, team: [], karten: [], perfekt: 0, glueck: 0, neueDreier: 0, megaSteine: 0, fang: 0, letztesElement: null, letztesKartenElement: null,
+    riesen: { ladung: 0, runden: 0 }, // entwVersion NICHT hier: sonst übersprängen alte Spielstände die Übernahme
     einst: { runde: 8, autoVorlesen: null, stimme: '', tempo: 0.9, toene: true },
   };
 }
@@ -48,6 +49,7 @@ function partnerSetzen(key) {
 // Neu gefangenes Lernmon ins Team, wenn Platz ist
 function insTeam(key) { if (!S.team.includes(key) && S.team.length < TEAM_MAX) { S.team.push(key); return true; } return S.team.includes(key); }
 teamPruefen();
+entwicklungUebernehmen();
 function speichern() { try { localStorage.setItem(SPEICHER, JSON.stringify(S)); } catch (e) { zeigeToast('Speichern nicht möglich (Browser-Speicher voll oder gesperrt).'); } if (window.Abgleich) Abgleich.geaendert('lernmon.json'); }
 function einstUebernehmen() { Ton.einst.stimme = S.einst.stimme; Ton.einst.tempo = S.einst.tempo; Ton.einst.toene = S.einst.toene; }
 einstUebernehmen();
@@ -88,11 +90,25 @@ function sterneHtml(n, max = 3) { let s = '<span class="sterne">'; for (let i = 
 function wesenInfo(key) {
   const w = S.wesen[key]; if (!w) return null;
   const l = levelAusXp(w.xp || 0);
-  return { ...l, stufe: w.mega ? 4 : stufeAusLevel(l.level), F: familie(key), xp: w.xp || 0 };
+  // w.stufe merkt sich die schon erreichte Stufe: Ein Lernmon wird nie wieder kleiner (wichtig, seit die Entwicklung später kommt)
+  return { ...l, stufe: w.mega ? 4 : Math.max(w.stufe || 1, stufeAusLevel(l.level)), F: familie(key), xp: w.xp || 0 };
 }
+// Einmalig (28. November 2026): Stufen, die mit den alten Entwicklungs-Leveln schon erreicht waren, bleiben erhalten
+function entwicklungUebernehmen() {
+  if (S.entwVersion === 2) return;
+  for (const w of Object.values(S.wesen || {})) {
+    const lv = levelAusXp(w.xp || 0).level;
+    const alt = lv >= ENTWICKLUNG_ALT[2] ? 3 : lv >= ENTWICKLUNG_ALT[1] ? 2 : 1;
+    w.stufe = Math.max(w.stufe || 1, alt);
+  }
+  S.entwVersion = 2;
+}
+// Riesenform des Partners (nach RIESEN_LADUNG fehlerfreien Runden, für RIESEN_RUNDEN Runden; jede richtige Antwort bringt dann 1 Leckerli)
+const RIESEN_LADUNG = 2, RIESEN_RUNDEN = 3, RIESEN_EXTRA = 3;
+function riesigAktiv() { return !!(S.riesen && S.riesen.runden > 0); }
 function wesenName(key) { if (S.spitznamen && S.spitznamen[key]) return S.spitznamen[key]; const i = wesenInfo(key); return i ? stufenName(i.F, i.stufe) : familie(key).namen[0]; }
 function artName(key) { const i = wesenInfo(key); return i ? stufenName(i.F, i.stufe) : familie(key).namen[0]; }
-function wesenBild(key, stufe) { const i = wesenInfo(key); return zeichneWesen(key, stufe || (i ? i.stufe : 1)); }
+function wesenBild(key, stufe) { const i = wesenInfo(key); return zeichneWesen(key, stufe || (i ? i.stufe : 1), { riesig: key === S.partner && riesigAktiv() }); }
 
 // XP geben; liefert {levelVorher, levelNachher, stufeVorher, stufeNachher}
 function xpGeben(key, menge) {
@@ -100,6 +116,7 @@ function xpGeben(key, menge) {
   const vor = wesenInfo(key);
   w.xp = (w.xp || 0) + menge;
   const nach = wesenInfo(key);
+  if (nach.stufe < 4 && nach.stufe > (w.stufe || 1)) w.stufe = nach.stufe;
   return { levelVorher: vor.level, levelNachher: nach.level, stufeVorher: vor.stufe, stufeNachher: nach.stufe };
 }
 
@@ -186,11 +203,12 @@ function zeigeHome() {
       <span class="pille">🍬 ${S.leckerli}</span><span class="pille">⭐ ${gesamtSterne()}</span>
       <button class="rund-knopf" id="eltern" title="Für Eltern: 1 Sekunde gedrückt halten">⚙️</button></div>
     <div class="karte partner">
-      <button class="bild huepfen" id="partnerBild">${wesenBild(S.partner)}</button>
+      <button class="bild huepfen${riesigAktiv() ? ' riesig' : ''}" id="partnerBild">${wesenBild(S.partner)}</button>
       <div class="wachsen">
-        <div style="font-size:24px;font-weight:800">${wesenName(S.partner)} <span class="klein">Level ${p.level}</span></div>
+        <div style="font-size:24px;font-weight:800">${riesigAktiv() ? '⚡ Riesen-' : ''}${wesenName(S.partner)} <span class="klein">Level ${p.level}</span></div>
         <div class="balken" style="margin:8px 0"><div style="width:${Math.round(p.rest / p.noetig * 100)}%"></div></div>
         <div class="klein">${naechste ? `Ab Level ${naechste} entwickelt es sich! ✨` : p.stufe === 4 ? 'Mega-Form! 💠' : `Mega-Entwicklung ab Level ${MEGA_LEVEL} mit einem 💠 Megastein (du hast ${S.megaSteine || 0})`}</div>
+        ${riesenZeileHtml()}
         <div class="team-leiste" title="Dein Team"><span class="klein">🎒 Team ${S.team.length}/${TEAM_MAX}</span>${Array.from({ length: TEAM_MAX }, (_, i) => S.team[i] ? `<button class="team-platz${S.team[i] === S.partner ? ' partner' : ''}" data-team="${S.team[i]}" title="${esc(wesenName(S.team[i]))}">${wesenBild(S.team[i])}</button>` : '<span class="team-platz leer"></span>').join('')}</div>
         <div class="zeile" style="margin-top:10px;flex-wrap:wrap"><button class="knopf weiss" id="album">📒 Album (${gefangen}/${FAMILIEN.length})</button><button class="knopf weiss" id="mappe">🃏 Karten (${new Set(S.karten.map(k => k.f + k.r)).size}/${KARTEN_GESAMT()})</button></div>
         ${naechsteBelohnungenHtml()}
@@ -320,6 +338,7 @@ function starteRunde(cfg) {
   imRunde = true;
   const R = { cfg, schritte, i: 0, ergebnisse: [], start: Date.now(), wiederholt: new Set(), serie: 0 };
   R.belohnt = cfg.art === 'mix' ? !S.mixTage[heute()] : !((S.sterne[cfg.uebung.id] || 0) >= 2);
+  R.riesig = riesigAktiv(); R.riesenZuckerl = 0;
   zeigeSchritt(R);
 }
 function zeigeSchritt(R) {
@@ -368,7 +387,10 @@ function schrittFertig(R, st, res) {
   rueck.className = 'rueck zeigen ' + (ok ? 'gut' : 'schlecht');
   if (ok) {
     const lob = res.lob || h.waehle(LOB);
-    text.innerHTML = esc(lob) + (Math.random() < .25 ? ` <span class="klein">${esc(wesenName(S.partner))} jubelt!</span>` : '');
+    // Riesenform: jede richtige Antwort bringt sofort ein Leckerli
+    const riesenPlus = R.riesig && R.belohnt && st.zaehlt && !st.wiederholung;
+    if (riesenPlus) { R.riesenZuckerl++; S.leckerli++; speichern(); }
+    text.innerHTML = esc(lob) + (riesenPlus ? ` <span class="riesen-plus">⚡ +1 🍬</span>` : Math.random() < .25 ? ` <span class="klein">${esc(wesenName(S.partner))} jubelt!</span>` : '');
     if (S.klasse <= 2 && Math.random() < .5) Ton.sprechen(lob);
   } else {
     const loes = res.loesung && !['sortieren', 'zuordnen', 'paare', 'memory', 'schulte', 'finden', 'domino', 'reaktion', 'ausmalen', 'tafel'].includes(st.a.typ) ? `Richtig ist: <b>${esc(res.loesung)}</b>` : 'Nicht ganz! Schau es dir nochmal an.';
@@ -424,6 +446,16 @@ function rundeAuswerten(R) {
   // Jede fehlerfreie (belohnte) Runde bringt 1 Leckerli
   const neuesLeckerli = belohnt && sterne === 3 ? 1 : 0;
   S.leckerli += neuesLeckerli;
+  // Riesenform: fehlerfreie Runden laden die Riesenkraft; ist sie voll, ist der Partner für ein paar Runden riesig
+  if (!S.riesen) S.riesen = { ladung: 0, runden: 0 };
+  let riesenNeu = false, riesenExtra = 0;
+  if (R.riesig && R.belohnt) {
+    if (sterne === 3) { riesenExtra = RIESEN_EXTRA; S.leckerli += riesenExtra; }
+    S.riesen.runden = Math.max(0, (S.riesen.runden || 0) - 1);
+  } else if (!R.riesig && belohnt && sterne === 3) {
+    S.riesen.ladung = (S.riesen.ladung || 0) + 1;
+    if (S.riesen.ladung >= RIESEN_LADUNG) { S.riesen.ladung = 0; S.riesen.runden = RIESEN_RUNDEN; riesenNeu = true; }
+  }
   if (belohnt && sterne === 3) {
     S.perfekt = (S.perfekt || 0) + 1;
     // Planbar: jede 10. fehlerfreie Runde legendär, jede 3. Glitzer, sonst Selten oder Normal
@@ -444,6 +476,8 @@ function rundeAuswerten(R) {
     <div class="grosse-sterne" id="gs" style="${belohnt ? '' : 'display:none'}"><span>⭐</span><span>⭐</span><span>⭐</span></div>
     <p style="font-size:22px"><b>${r}</b> von <b>${n}</b> richtig${neuerRekord ? ' · <b>neuer Rekord!</b>' : ''}</p>
     ${neuesLeckerli ? `<div class="karte" id="neues-leckerli" style="background:#fff0f6;max-width:520px;margin:0 auto 10px">🍬 <b>Alles richtig – du bekommst 1 Leckerli!</b> Damit kannst du im Album ein Lernmon füttern.</div>` : ''}
+    ${R.riesig && R.belohnt ? `<div class="karte riesen-karte" style="max-width:520px;margin:0 auto 10px">⚡ <b>Riesenkraft: +${R.riesenZuckerl + riesenExtra} 🍬</b>${riesenExtra ? ` (davon ${riesenExtra} Extra für alles richtig)` : ''}<br>${S.riesen.runden ? `Noch <b>${S.riesen.runden}</b> Riesen-Runde${S.riesen.runden === 1 ? '' : 'n'}!` : `${esc(wesenName(S.partner))} ist jetzt wieder normal groß. Mit ${RIESEN_LADUNG} fehlerfreien Runden wird es wieder riesig!`}</div>`
+      : !R.riesig && belohnt && sterne === 3 && !riesenNeu ? `<div class="karte riesen-karte" style="max-width:520px;margin:0 auto 10px">⚡ <b>Riesenkraft geladen: ${S.riesen.ladung}/${RIESEN_LADUNG}</b> – noch ${RIESEN_LADUNG - S.riesen.ladung} fehlerfreie Runde${RIESEN_LADUNG - S.riesen.ladung === 1 ? '' : 'n'}, dann wird ${esc(wesenName(S.partner))} riesig!</div>` : ''}
     <div class="karte partner" style="max-width:520px;margin:0 auto 14px;text-align:left;${belohnt ? '' : 'display:none'}">
       <div class="bild huepfen" style="width:110px;height:110px">${wesenBild(S.partner, entw.stufeVorher)}</div>
       <div class="wachsen"><b>${esc(S.spitznamen[S.partner] || stufenName(familie(S.partner), entw.stufeVorher))}</b> bekommt <b>+${xp} XP</b>${teamXp && S.team.length > 1 ? `<div class="klein">🎒 Dein Team bekommt je +${teamXp} XP</div>` : ''}
@@ -465,9 +499,16 @@ function rundeAuswerten(R) {
     const ende = () => begegnung ? zeigeBegegnung(begegnung, () => zurueckNachRunde(cfg)) : zurueckNachRunde(cfg);
     // Entwicklungen nacheinander zeigen: zuerst der Partner, dann das Team
     const liste = (entw.stufeNachher > entw.stufeVorher ? [{ k: S.partner, e: entw }] : []).concat(teamEntw);
-    const danach = () => { const x = liste.shift(); if (!x) return ende(); zeigeEntwicklung(x.k, x.e.stufeVorher, x.e.stufeNachher, danach); };
+    const danach = () => { const x = liste.shift(); if (!x) return riesenNeu ? zeigeRiesenVerwandlung(ende) : ende(); zeigeEntwicklung(x.k, x.e.stufeVorher, x.e.stufeNachher, danach); };
     if (karte) zeigeNeueKarte(karte, danach); else danach();
   };
+}
+// Riesenkraft-Anzeige auf der Startseite
+function riesenZeileHtml() {
+  const r = S.riesen || { ladung: 0, runden: 0 };
+  if (r.runden > 0) return `<div class="riesen-zeile an">⚡ <b>Riesenform!</b> Noch ${r.runden} Runde${r.runden === 1 ? '' : 'n'}: jede richtige Antwort = 1 🍬</div>`;
+  const punkte = Array.from({ length: RIESEN_LADUNG }, (_, i) => `<span class="${i < (r.ladung || 0) ? 'voll' : ''}">⚡</span>`).join('');
+  return `<div class="riesen-zeile">Riesenkraft <span class="riesen-punkte">${punkte}</span> <span class="klein">– ${RIESEN_LADUNG - (r.ladung || 0)} fehlerfreie Runde${RIESEN_LADUNG - (r.ladung || 0) === 1 ? '' : 'n'} bis zur Riesenform</span></div>`;
 }
 // Zeigt, wie viele Runden noch bis zur nächsten Belohnung fehlen
 function rundenText(n, einzahl, mehrzahl) { return `noch <b>${n}</b> ${n === 1 ? einzahl : mehrzahl}`; }
@@ -498,7 +539,7 @@ const GLUECK_ZIEL = 5;
 // Planbare Belohnungen: Lernmon nach jeder 3. guten Runde, Glitzerkarte bei jeder 3., legendäre Karte bei jeder 10. fehlerfreien Runde
 const FANG_ZIEL = 3, GLITZER_ZIEL = 3, LEGENDAER_ZIEL = 10;
 // Mega-Entwicklung: 1 Megastein für je MEGA_ZIEL neue Übungen mit 3 Sternen; Lernmon braucht Level MEGA_LEVEL und Stufe 3
-const MEGA_ZIEL = 8, MEGA_LEVEL = 15;
+const MEGA_ZIEL = 8, MEGA_LEVEL = 22; // bis 28. November 2026: 15
 function gewichtetWaehlen(liste, gewichte) { let z = Math.random() * gewichte.reduce((a, b) => a + b, 0), i = 0; while (i < liste.length - 1 && z > gewichte[i]) { z -= gewichte[i]; i++; } return liste[i]; }
 // Art (Element) abwechseln: die Art des Fachs nur manchmal, sonst eine andere, von der noch wenig gesammelt ist – nie zweimal dieselbe hintereinander
 function elementAbwechseln(kandidaten, fachEl, letztes) {
@@ -702,6 +743,25 @@ function zeigeEntwicklung(key, von, nach, danach) {
     w.classList.remove('weiss-blitz'); konfetti(40);
     document.getElementById('ansage').innerHTML = `<b>${nv}</b> hat sich zu <b>${nn}</b> entwickelt! 🎉`;
     Ton.sprechen(`${nv} hat sich zu ${nn} entwickelt!`);
+    const b = document.getElementById('weiter'); b.classList.remove('versteckt'); b.onclick = danach;
+  }, 2700);
+}
+
+// Riesenform: der Partner wächst für ein paar Runden
+function zeigeRiesenVerwandlung(danach) {
+  const key = S.partner, i = wesenInfo(key), name = wesenName(key);
+  seite(`<div class="buehne"><h1>⚡ Riesenkraft!</h1>
+    <div class="gross"><div id="wesen" class="riesen-wachsen">${zeichneWesen(key, i.stufe)}</div></div>
+    <p style="font-size:22px" id="ansage">${esc(name)} spürt eine riesige Kraft …</p>
+    <button class="knopf breit versteckt" id="weiter" style="max-width:420px">Los geht's ➜</button></div>`);
+  Ton.sprechen(`Riesenkraft! ${name} wird riesig!`);
+  const w = document.getElementById('wesen');
+  setTimeout(() => { w.classList.add('weiss-blitz'); Ton.entwicklung(); }, 800);
+  setTimeout(() => { w.innerHTML = zeichneWesen(key, i.stufe, { riesig: true }); w.classList.add('riesig'); }, 1700);
+  setTimeout(() => {
+    w.classList.remove('weiss-blitz'); konfetti(60); Ton.fanfare();
+    document.getElementById('ansage').innerHTML = `<b>${esc(name)}</b> ist jetzt <b>RIESIG</b>! 🎉<br>In den nächsten <b>${RIESEN_RUNDEN} Runden</b> bringt <b>jede richtige Antwort ein Leckerli 🍬</b> – und bei „alles richtig“ gibt es ${RIESEN_EXTRA} extra!`;
+    Ton.sprechen(`${name} ist jetzt riesig! In den nächsten ${RIESEN_RUNDEN} Runden bringt jede richtige Antwort ein Leckerli.`);
     const b = document.getElementById('weiter'); b.classList.remove('versteckt'); b.onclick = danach;
   }, 2700);
 }
@@ -939,7 +999,7 @@ function sicherungEinlesen(f) {
     try {
       const d = JSON.parse(r.result);
       if (d.version !== 1 || !d.wesen) throw new Error();
-      bestaetige('Den aktuellen Spielstand durch die Sicherung ersetzen?', () => { try { localStorage.setItem(SPEICHER, JSON.stringify(d)); } catch (x) { /* Speicher gesperrt */ } S = laden(); if (!localStorage.getItem(SPEICHER)) S = Object.assign(neuerStand(), d); teamPruefen(); if (window.Abgleich) Abgleich.geaendert('lernmon.json'); einstUebernehmen(); zeigeToast('Sicherung geladen.'); if (S.klasse) zeigeHome(); else zeigeStart(); }, 'Ersetzen');
+      bestaetige('Den aktuellen Spielstand durch die Sicherung ersetzen?', () => { try { localStorage.setItem(SPEICHER, JSON.stringify(d)); } catch (x) { /* Speicher gesperrt */ } S = laden(); if (!localStorage.getItem(SPEICHER)) S = Object.assign(neuerStand(), d); teamPruefen(); entwicklungUebernehmen(); if (window.Abgleich) Abgleich.geaendert('lernmon.json'); einstUebernehmen(); zeigeToast('Sicherung geladen.'); if (S.klasse) zeigeHome(); else zeigeStart(); }, 'Ersetzen');
     } catch (x) { zeigeToast('Das ist keine Lernmon-Sicherung.'); }
   };
   r.readAsText(f);
