@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#6c5ce7">
+<title>Lernmon</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="toast"></div>
+<script src="kern.js"></script>
+<script src="wesen.js"></script>
+<script src="karten.js"></script>
+<script src="bilder.js"></script>
+<script src="mathe.js"></script>
+<script src="deutsch.js"></script>
+<script src="lesen.js"></script>
+<script src="lesen-bingo.js"></script>
+<script src="sach.js"></script>
+<script src="englisch.js"></script>
+<script src="musik.js"></script>
+<script src="konzentration.js"></script>
+<script src="ton.js"></script>
+<script src="uebungen.js"></script>
+<script src="app.js"></script>
+<script>
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  // Den Browser bitten, den Spielstand dauerhaft zu behalten (sonst darf er ihn bei Platzmangel oder langer Pause löschen)
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+</script>
+</body>
+</html>
