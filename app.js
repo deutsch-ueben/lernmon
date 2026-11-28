@@ -131,9 +131,16 @@ function zeigeStart() {
     <p>Hier übst du Mathe, Deutsch, Lesen, Sachunterricht und Konzentration.<br>Für jede Runde bekommst du Sterne, und deine Lernmons werden stärker.</p>
     <h2>In welche Klasse gehst du?</h2>
     <div class="raster vier" id="klassen">${[1, 2, 3, 4].map(k => `<button class="knopf" data-k="${k}" style="font-size:26px">${k}. Klasse</button>`).join('')}</div>
+    <div class="karte" style="margin-top:28px;text-align:left"><h3>👪 Für Eltern</h3>
+      <p class="klein">Gibt es den Spielstand schon auf einem anderen Gerät? Dann hier die Sicherungsdatei laden oder den Abgleich einschalten.</p>
+      <button class="knopf weiss" id="s-import">📂 Sicherung laden</button><input type="file" id="s-datei" accept=".json,application/json" class="versteckt">
+      ${IM_RAHMEN ? '' : '<div id="abgleichKarte" style="margin-top:14px"></div>'}</div>
   </div>`);
   Ton.sprechen('Willkommen bei Lernmon! In welche Klasse gehst du?');
   app.querySelectorAll('#klassen button').forEach(b => b.onclick = () => { S.klasse = +b.dataset.k; speichern(); zeigePartnerWahl(); });
+  document.getElementById('s-import').onclick = () => document.getElementById('s-datei').click();
+  document.getElementById('s-datei').onchange = e => sicherungEinlesen(e.target.files[0]);
+  if (document.getElementById('abgleichKarte') && window.Abgleich) Abgleich.karte(document.getElementById('abgleichKarte'));
 }
 function zeigePartnerWahl() {
   seite(`<h1 class="mitte">Such dir dein erstes Lernmon aus!</h1>
@@ -924,6 +931,19 @@ function elternEinst() {
   <div class="karte"><h3>Neu anfangen</h3><button class="knopf weiss" id="e-reset" style="color:#c0392b">🗑️ Alles löschen</button></div>
   <div class="karte klein">Lernmon · Inhalte nach dem österreichischen Volksschul-Lehrplan 2023 · ${Inhalte.alleUebungen(S.klasse).length} Übungen in der ${S.klasse}. Klasse.</div>`;
 }
+// Sicherungsdatei einlesen (aus dem Elternbereich und vom Willkommens-Bildschirm)
+function sicherungEinlesen(f) {
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try {
+      const d = JSON.parse(r.result);
+      if (d.version !== 1 || !d.wesen) throw new Error();
+      bestaetige('Den aktuellen Spielstand durch die Sicherung ersetzen?', () => { try { localStorage.setItem(SPEICHER, JSON.stringify(d)); } catch (x) { /* Speicher gesperrt */ } S = laden(); if (!localStorage.getItem(SPEICHER)) S = Object.assign(neuerStand(), d); teamPruefen(); if (window.Abgleich) Abgleich.geaendert('lernmon.json'); einstUebernehmen(); zeigeToast('Sicherung geladen.'); if (S.klasse) zeigeHome(); else zeigeStart(); }, 'Ersetzen');
+    } catch (x) { zeigeToast('Das ist keine Lernmon-Sicherung.'); }
+  };
+  r.readAsText(f);
+}
 function einstVerdrahten() {
   const $ = id => document.getElementById(id);
   $('e-klasse').onchange = e => { S.klasse = +e.target.value; speichern(); zeigeToast('Klasse geändert.'); };
@@ -941,18 +961,7 @@ function einstVerdrahten() {
   };
   if ($('abgleichKarte') && window.Abgleich) Abgleich.karte($('abgleichKarte'));
   $('e-import').onclick = () => $('e-datei').click();
-  $('e-datei').onchange = e => {
-    const f = e.target.files[0]; if (!f) return;
-    const r = new FileReader();
-    r.onload = () => {
-      try {
-        const d = JSON.parse(r.result);
-        if (d.version !== 1 || !d.wesen) throw new Error();
-        bestaetige('Den aktuellen Spielstand durch die Sicherung ersetzen?', () => { try { localStorage.setItem(SPEICHER, JSON.stringify(d)); } catch (x) { /* Speicher gesperrt */ } S = laden(); if (!localStorage.getItem(SPEICHER)) S = Object.assign(neuerStand(), d); if (window.Abgleich) Abgleich.geaendert('lernmon.json'); einstUebernehmen(); zeigeToast('Sicherung geladen.'); zeigeHome(); }, 'Ersetzen');
-      } catch (x) { zeigeToast('Das ist keine Lernmon-Sicherung.'); }
-    };
-    r.readAsText(f);
-  };
+  $('e-datei').onchange = e => sicherungEinlesen(e.target.files[0]);
   $('e-reset').onclick = () => {
     bestaetige('Wirklich ALLES löschen: Lernmons, Karten, Sterne, Schreibheft, Fortschritt?' + (window.Abgleich && Abgleich.an() ? ' Der Abgleich ist an – auch auf den anderen Geräten wird dann alles gelöscht.' : ''), () => bestaetige('Ganz sicher? Das kann man nicht rückgängig machen.', () => { S = neuerStand(); speichern(); einstUebernehmen(); zeigeStart(); }, 'Ja, alles löschen'), 'Löschen');
   };
