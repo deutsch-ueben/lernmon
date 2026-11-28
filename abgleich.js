@@ -50,7 +50,7 @@
         headers: Object.assign({ Authorization: 'Bearer ' + z.token, Accept: 'application/vnd.github+json' }, init.headers || {}),
       }));
     } catch (e) { throw new AbgleichFehler('Kein Internet – der Abgleich wird später nachgeholt.', 'netz'); }
-    if (r.status === 401) throw new AbgleichFehler('Der Schlüssel gilt nicht (mehr). Bitte einen neuen eintragen.', 401);
+    if (r.status === 401) throw new AbgleichFehler('GitHub kennt diesen Schlüssel nicht. Meist wurde ein älterer Schlüssel eingefügt (nach „Regenerate“ gilt nur noch der neueste) oder er wurde nicht ganz kopiert. Bitte den neuesten Schlüssel mit dem Kopier-Symbol kopieren und nochmal einfügen.', 401);
     if (r.status === 403 || r.status === 429) throw new AbgleichFehler('GitHub lässt gerade keinen Abgleich zu. Später geht es wieder.', r.status);
     return r;
   }
@@ -230,11 +230,15 @@
     if (!z) {
       el.innerHTML = kopf + `<p style="margin:0 0 6px"><b>Aus.</b> Zum Einschalten den Schlüssel einfügen. Am Tablet geht es leichter mit dem QR-Code vom PC (dort „📱 Tablet verbinden“).</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <input type="password" id="abgSchluessel" placeholder="Schlüssel (github_pat_…)" autocomplete="off" style="flex:1;min-width:200px;font-size:16px;padding:8px;border-radius:8px;border:1px solid #bbb">
+          <input type="text" id="abgSchluessel" placeholder="Schlüssel (github_pat_…)" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px;font-size:14px;font-family:monospace;padding:8px;border-radius:8px;border:1px solid #bbb">
           <button class="knopf" id="abgEin">Einschalten</button></div>`;
       el.querySelector('#abgEin').onclick = async () => {
-        const v = el.querySelector('#abgSchluessel').value.trim();
+        const v = el.querySelector('#abgSchluessel').value.replace(/\s+/g, '');
         if (!v) { alert('Bitte zuerst den Schlüssel einfügen.'); return; }
+        if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(v)) {
+          alert(`Das ist kein GitHub-Schlüssel. Eingefügt wurde ein Text mit ${v.length} Zeichen, der mit „${v.slice(0, 6)}…“ beginnt.\n\nEin Schlüssel beginnt mit „github_pat_“ und ist etwa 90 Zeichen lang. Bitte auf der GitHub-Seite beim Schlüssel auf das Kopier-Symbol klicken und dann hier einfügen.`);
+          return;
+        }
         el.querySelector('#abgEin').disabled = true;
         await einschalten(v);
         karteAuffrischen();
@@ -245,6 +249,7 @@
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="knopf" id="abgJetzt">🔄 Jetzt abgleichen</button>
         <button class="knopf" id="abgQR">📱 Tablet verbinden</button>
+        <button class="knopf" id="abgLink">🔗 Verbindungslink kopieren</button>
         <button class="knopf" id="abgAus" style="background:#888">Ausschalten</button></div>
       <div id="abgQRBild" style="margin-top:10px"></div>`;
     el.querySelector('#abgJetzt').onclick = () => { status.text = 'Wird abgeglichen …'; karteAuffrischen(); abgleichen('knopf'); };
@@ -252,9 +257,21 @@
       if (!confirm('Abgleich auf diesem Gerät ausschalten? Der Spielstand bleibt hier erhalten, wird aber nicht mehr mit den anderen Geräten abgeglichen.')) return;
       ausschalten(); karteAuffrischen();
     };
+    el.querySelector('#abgLink').onclick = async () => {
+      const ziel = el.querySelector('#abgQRBild'); ziel.dataset.art = 'link';
+      const link = opt.link + '#abgleich=' + encodeURIComponent(z.token);
+      const hinweis = `<p style="margin:6px 0">Diesen Link am anderen Gerät im Browser öffnen (Chrome oder Edge). Dann ist der Abgleich dort an, für Mundwerk und Lernmon. Am besten über einen USB-Stick hinüberbringen, z. B. als Textdatei. <b>Nicht per E-Mail oder Messenger verschicken und niemandem zeigen</b>: Der Link enthält den Schlüssel.</p>`;
+      let kopiert = false;
+      try { await navigator.clipboard.writeText(link); kopiert = true; } catch (e) { /* z. B. ohne https */ }
+      ziel.innerHTML = (kopiert ? '<p style="margin:0"><b>✅ Kopiert.</b> Jetzt mit Strg+V einfügen, z. B. in eine Textdatei auf dem USB-Stick.</p>'
+        : '<p style="margin:0">Kopieren ging hier nicht automatisch. Bitte den Link unten markieren (Strg+A) und kopieren (Strg+C).</p>')
+        + `<input type="text" readonly value="${esc(link)}" style="width:100%;box-sizing:border-box;margin-top:6px;font-family:monospace;font-size:13px;padding:6px;border-radius:6px;border:1px solid #bbb">` + hinweis;
+      const feld = ziel.querySelector('input'); feld.onfocus = () => feld.select(); if (!kopiert) { feld.focus(); feld.select(); }
+    };
     el.querySelector('#abgQR').onclick = () => {
       const ziel = el.querySelector('#abgQRBild');
-      if (ziel.innerHTML) { ziel.innerHTML = ''; return; }
+      if (ziel.dataset.art === 'qr') { ziel.innerHTML = ''; ziel.dataset.art = ''; return; }
+      ziel.dataset.art = 'qr';
       const link = opt.link + '#abgleich=' + encodeURIComponent(z.token);
       ziel.innerHTML = `<p style="margin:0 0 6px">Mit der <b>Kamera des Tablets</b> diesen Code scannen und den Link öffnen. Dann ist der Abgleich dort an (gilt für Mundwerk und Lernmon). <b>Den Code niemandem sonst zeigen</b> – er enthält den Schlüssel.</p>
         <div style="background:#fff;padding:8px;border-radius:8px;max-width:400px">${qrSvg(link, 6)}</div>`;
