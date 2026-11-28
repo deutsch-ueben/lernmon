@@ -1,7 +1,7 @@
 // Speichert Lernmon am Gerät, damit es auch ohne Internet läuft.
-const CACHE = 'lernmon-v2';
+const CACHE = 'lernmon-v3';
 const DATEIEN = ['./', './index.html', './stil.css', './manifest.json', './icon.svg', './icon-192.png', './icon-512.png',
-  './kern.js', './wesen.js', './karten.js', './bilder.js', './ton.js', './uebungen.js', './app.js',
+  './abgleich.js', './kern.js', './wesen.js', './karten.js', './bilder.js', './ton.js', './uebungen.js', './app.js',
   './mathe.js', './deutsch.js', './lesen.js', './lesen-bingo.js', './sach.js', './englisch.js', './musik.js', './konzentration.js'];
 
 self.addEventListener('install', e => {

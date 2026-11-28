@@ -48,7 +48,7 @@ function partnerSetzen(key) {
 // Neu gefangenes Lernmon ins Team, wenn Platz ist
 function insTeam(key) { if (!S.team.includes(key) && S.team.length < TEAM_MAX) { S.team.push(key); return true; } return S.team.includes(key); }
 teamPruefen();
-function speichern() { try { localStorage.setItem(SPEICHER, JSON.stringify(S)); } catch (e) { zeigeToast('Speichern nicht möglich (Browser-Speicher voll oder gesperrt).'); } }
+function speichern() { try { localStorage.setItem(SPEICHER, JSON.stringify(S)); } catch (e) { zeigeToast('Speichern nicht möglich (Browser-Speicher voll oder gesperrt).'); } if (window.Abgleich) Abgleich.geaendert('lernmon.json'); }
 function einstUebernehmen() { Ton.einst.stimme = S.einst.stimme; Ton.einst.tempo = S.einst.tempo; Ton.einst.toene = S.einst.toene; }
 einstUebernehmen();
 
@@ -920,6 +920,7 @@ function elternEinst() {
   </div>
   <div class="karte"><h3>Datensicherung</h3><p class="klein">Der Spielstand liegt nur in diesem Browser auf diesem Gerät. Mit einer Sicherungsdatei kannst du ihn aufheben oder auf ein anderes Gerät mitnehmen.</p>
     <div class="zeile" style="flex-wrap:wrap">${IM_RAHMEN ? '' : '<button class="knopf weiss" id="e-export">💾 Sicherung speichern</button>'}<button class="knopf weiss" id="e-import">📂 Sicherung laden</button><input type="file" id="e-datei" accept=".json,application/json" class="versteckt"></div></div>
+  ${IM_RAHMEN ? '' : '<div class="karte" id="abgleichKarte"></div>'}
   <div class="karte"><h3>Neu anfangen</h3><button class="knopf weiss" id="e-reset" style="color:#c0392b">🗑️ Alles löschen</button></div>
   <div class="karte klein">Lernmon · Inhalte nach dem österreichischen Volksschul-Lehrplan 2023 · ${Inhalte.alleUebungen(S.klasse).length} Übungen in der ${S.klasse}. Klasse.</div>`;
 }
@@ -938,6 +939,7 @@ function einstVerdrahten() {
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `lernmon-sicherung-${heute()}.json`;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   };
+  if ($('abgleichKarte') && window.Abgleich) Abgleich.karte($('abgleichKarte'));
   $('e-import').onclick = () => $('e-datei').click();
   $('e-datei').onchange = e => {
     const f = e.target.files[0]; if (!f) return;
@@ -946,13 +948,13 @@ function einstVerdrahten() {
       try {
         const d = JSON.parse(r.result);
         if (d.version !== 1 || !d.wesen) throw new Error();
-        bestaetige('Den aktuellen Spielstand durch die Sicherung ersetzen?', () => { try { localStorage.setItem(SPEICHER, JSON.stringify(d)); } catch (x) { /* Speicher gesperrt */ } S = laden(); if (!localStorage.getItem(SPEICHER)) S = Object.assign(neuerStand(), d); einstUebernehmen(); zeigeToast('Sicherung geladen.'); zeigeHome(); }, 'Ersetzen');
+        bestaetige('Den aktuellen Spielstand durch die Sicherung ersetzen?', () => { try { localStorage.setItem(SPEICHER, JSON.stringify(d)); } catch (x) { /* Speicher gesperrt */ } S = laden(); if (!localStorage.getItem(SPEICHER)) S = Object.assign(neuerStand(), d); if (window.Abgleich) Abgleich.geaendert('lernmon.json'); einstUebernehmen(); zeigeToast('Sicherung geladen.'); zeigeHome(); }, 'Ersetzen');
       } catch (x) { zeigeToast('Das ist keine Lernmon-Sicherung.'); }
     };
     r.readAsText(f);
   };
   $('e-reset').onclick = () => {
-    bestaetige('Wirklich ALLES löschen: Lernmons, Karten, Sterne, Schreibheft, Fortschritt?', () => bestaetige('Ganz sicher? Das kann man nicht rückgängig machen.', () => { S = neuerStand(); speichern(); einstUebernehmen(); zeigeStart(); }, 'Ja, alles löschen'), 'Löschen');
+    bestaetige('Wirklich ALLES löschen: Lernmons, Karten, Sterne, Schreibheft, Fortschritt?' + (window.Abgleich && Abgleich.an() ? ' Der Abgleich ist an – auch auf den anderen Geräten wird dann alles gelöscht.' : ''), () => bestaetige('Ganz sicher? Das kann man nicht rückgängig machen.', () => { S = neuerStand(); speichern(); einstUebernehmen(); zeigeStart(); }, 'Ja, alles löschen'), 'Löschen');
   };
 }
 
@@ -965,4 +967,14 @@ function einstVerdrahten() {
   teamPruefen();
   try { history.replaceState({ s: 0 }, ''); history.pushState({ s: 1 }, ''); } catch (e) { /* eingebettet */ }
   zeigeHome();
+  // Abgleich zwischen Geräten (nur wenn im Elternbereich eingeschaltet)
+  if (window.Abgleich && !IM_RAHMEN) Abgleich.start({
+    app: 'Lernmon',
+    link: 'https://deutsch-ueben.github.io/lernmon/',
+    hinweis: t => zeigeToast(t),
+    teile: [{ datei: 'lernmon.json', neuLaden: true,
+      lesen: () => localStorage.getItem(SPEICHER),
+      schreiben: s => localStorage.setItem(SPEICHER, s),
+      leer: () => !localStorage.getItem(SPEICHER) || (!S.klasse && !Object.keys(S.wesen || {}).length) }],
+  });
 })();
