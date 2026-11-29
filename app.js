@@ -262,11 +262,15 @@ function zeigeFach(fach) {
 function zeigeThema(fach, thema) {
   const f = fachInfo(fach);
   seite(kopfleiste(`${thema.symbol} ${esc(thema.titel)}`, true) + `<div class="karte">` +
-    thema.uebungen.map((u, i) => { const fertig = (S.sterne[u.id] || 0) >= 2; return `<div class="uebung"><span class="wachsen"><b style="font-size:19px">${fertig ? '✅ ' : ''}${esc(u.titel)}</b><div>${sterneHtml(S.sterne[u.id] || 0)} <span class="klein">${S.sterne[u.id] === 2 ? 'geschafft – mit allem richtig holst du dir noch den 3. Stern' : fertig ? 'geschafft – nur noch zum Üben, ohne Sterne' : S.gespielt[u.id] ? S.gespielt[u.id] + '× gespielt – hier kannst du dich noch verbessern' : 'neu'}</span></div></span><button class="knopf${fertig ? ' weiss' : ''}" data-i="${i}" style="${fertig ? '' : `background:${f.farbe};box-shadow:0 4px 0 rgba(0,0,0,.2)`}">${fertig ? 'Üben' : 'Los! ▶'}</button></div>`; }).join('') +
+    thema.uebungen.map((u, i) => { const fertig = (S.sterne[u.id] || 0) >= 2; if (u.id === letzteUebung()) return `<div class="uebung" style="opacity:.6"><span class="wachsen"><b style="font-size:19px">🔒 ${esc(u.titel)}</b><div>${sterneHtml(S.sterne[u.id] || 0)} <span class="klein">gerade gut gemacht – zuerst eine andere Übung machen</span></div></span><button class="knopf weiss" data-gesperrt="1">🔒</button></div>`; return `<div class="uebung"><span class="wachsen"><b style="font-size:19px">${fertig ? '✅ ' : ''}${esc(u.titel)}</b><div>${sterneHtml(S.sterne[u.id] || 0)} <span class="klein">${S.sterne[u.id] === 2 ? 'geschafft – mit allem richtig holst du dir noch den 3. Stern' : fertig ? 'geschafft – nur noch zum Üben, ohne Sterne' : S.gespielt[u.id] ? S.gespielt[u.id] + '× gespielt – hier kannst du dich noch verbessern' : 'neu'}</span></div></span><button class="knopf${fertig ? ' weiss' : ''}" data-i="${i}" style="${fertig ? '' : `background:${f.farbe};box-shadow:0 4px 0 rgba(0,0,0,.2)`}">${fertig ? 'Üben' : 'Los! ▶'}</button></div>`; }).join('') +
     `</div>`);
   anZurueck(() => zeigeFach(fach));
   app.querySelectorAll('[data-i]').forEach(b => b.onclick = () => starteRunde({ art: 'uebung', fach, thema, uebung: thema.uebungen[+b.dataset.i] }));
+  app.querySelectorAll('[data-gesperrt]').forEach(b => b.onclick = () => { zeigeToast('Abwechseln! Diese Übung hast du gerade gut gemacht. Such dir zuerst eine andere aus.'); if (S.klasse <= 2) Ton.sprechen('Abwechseln! Such dir zuerst eine andere Übung aus.'); });
 }
+// Abwechseln: War die letzte Runde gut (mind. 2 Sterne erreicht, auch bei Wiederholungen), ist diese Übung gesperrt,
+// bis eine andere Übung (oder der Tagesmix) gespielt wurde. Hat es noch nicht geklappt, darf er sie gleich nochmal machen.
+function letzteUebung() { const v = S.verlauf && S.verlauf[0]; return v && (v.e !== undefined ? v.e : v.s) >= 2 ? v.u : null; }
 
 // ---------- Runde zusammenstellen ----------
 function schritteAus(aufgabe, quelle) {
@@ -432,7 +436,7 @@ function rundeAuswerten(R) {
     S.gespielt[uid] = (S.gespielt[uid] || 0) + 1;
     if (belohnt && sterne === 3) { S.neueDreier = (S.neueDreier || 0) + 1; if (S.neueDreier % MEGA_ZIEL === 0) { S.megaSteine = (S.megaSteine || 0) + 1; R.neuerMegastein = true; } }
   } else if (belohnt && sterne >= 1) S.mixTage[heute()] = true;
-  S.verlauf.unshift({ d: heute(), u: uid, f: cfg.art === 'mix' ? 'mix' : cfg.fach, k: S.klasse, n, r, s: sterne, b: belohnt, sek: Math.round((Date.now() - R.start) / 1000) });
+  S.verlauf.unshift({ d: heute(), u: uid, f: cfg.art === 'mix' ? 'mix' : cfg.fach, k: S.klasse, n, r, s: sterne, e: erreicht, b: belohnt, sek: Math.round((Date.now() - R.start) / 1000) });
   S.verlauf = S.verlauf.slice(0, 1500);
   const xp = belohnt ? r * 2 + sterne * 3 + (cfg.art === 'mix' ? 5 : 0) : 0;
   const entw = xpGeben(S.partner, xp);
