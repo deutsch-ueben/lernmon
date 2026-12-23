@@ -366,5 +366,26 @@ select { padding: 8px; border-radius: 10px; border: 2px solid #ddd; background: 
 @media (max-width: 400px) { .partner { flex-wrap: wrap; justify-content: center; } .partner .wachsen { flex-basis: 100%; } }
 /* Schatztruhe: drei Geschenke */
 @media (min-width: 640px) { .raster.truhe { grid-template-columns: repeat(3, 1fr); } }
+/* Freundschaftskampf */
+.k-titel { font-size: clamp(20px, 7vw, 34px); }
+@media (max-width: 560px) { .k-bild { max-width: 120px !important; } .k-zuege .knopf { padding-top: 10px; padding-bottom: 10px; font-size: 18px; } .k-info { font-size: 13px !important; } }
+.k-arena { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; align-items: end; background: linear-gradient(#dff1ff, #e9f9df); border-radius: 24px; padding: 14px 10px; }
+.k-name { font-size: 20px; font-weight: 800; overflow-wrap: anywhere; }
+.k-balken { margin: 6px auto 2px; max-width: 220px; background: #fff; }
+.k-balken > div { background: #2ecc71; transition: width .6s, background .6s; }
+.k-bild { position: relative; width: 100%; max-width: 190px; margin: 0 auto; }
+.k-bild svg { width: 100%; display: block; }
+.k-schild { position: absolute; right: 0; bottom: 4px; font-size: 36px; opacity: 0; transition: opacity .3s; }
+.k-bild.geschuetzt .k-schild { opacity: 1; }
+.k-vs { font-size: 32px; align-self: center; }
+.k-zuege { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.k-zuege .knopf { width: 100%; display: block; line-height: 1.25; padding-left: 8px; padding-right: 8px; overflow-wrap: anywhere; }
+.k-zuege .k-breit, .k-zuege .knopf:nth-child(3):nth-last-child(2) { grid-column: 1 / -1; }
+.k-zuege .knopf:disabled { opacity: .5; }
+.k-info { display: block; margin-top: 3px; font-size: 14px; font-weight: 600; opacity: .85; }
+.k-rechts { animation: k-rechts .6s; } .k-links { animation: k-links .6s; } .k-treffer { animation: k-treffer .5s; }
+@keyframes k-rechts { 50% { transform: translateX(45px) scale(1.08); } }
+@keyframes k-links { 50% { transform: translateX(-45px) scale(1.08); } }
+@keyframes k-treffer { 20%, 60% { transform: translateX(-9px); filter: brightness(1.7); } 40%, 80% { transform: translateX(9px); } }
 /* Hinweis auf der Startseite: Starter-Wahl offen */
 .starter-geschenk { display: block; width: 100%; font: inherit; font-size: 20px; text-align: center; cursor: pointer; background: #fff4c2; color: #2d2a4a; border: 3px solid #f5b301; }

@@ -10,6 +10,7 @@ function neuerStand() {
     version: 1, klasse: null, partner: null, wesen: {}, leckerli: 0, sterne: {}, gespielt: {},
     verlauf: [], fehler: [], schreibheft: [], mixTage: {}, neuesLob: 0, spitznamen: {}, team: [], karten: [], perfekt: 0, glueck: 0, neueDreier: 0, megaSteine: 0, fang: 0, letztesElement: null, letztesKartenElement: null,
     anlass: { faecher: {}, tage: 0, letzterTag: null }, starterOffen: [], // Starter-Wahl zu besonderen Anlässen
+    kampfRunden: 0, kampfOffen: 0, kampfPreise: [], // Freundschaftskampf (kampf.js) nach je 10 guten Runden in Mathe und/oder Deutsch
     fehlerfrei: {}, truhenOffen: 0, // Schatztruhe nach je 5 fehlerfreien Runden in Deutsch
     riesen: { ladung: 0, runden: 0 }, // entwVersion NICHT hier: sonst übersprängen alte Spielstände die Übernahme
     einst: { runde: 8, autoVorlesen: null, stimme: '', tempo: 0.9, toene: true },
@@ -218,6 +219,8 @@ function zeigeHome() {
       </div>
     </div>
     ${(S.starterOffen || []).length ? '<button class="karte starter-geschenk" id="starterWahl">🎁 <b>Du darfst dir ein Starter-Lernmon aussuchen!</b> Tippe hier.</button>' : ''}
+    ${(S.kampfPreise || []).length ? '<button class="karte starter-geschenk" id="kampfPreis">🏆 <b>Such dir deine Belohnung vom Kampf aus!</b> Tippe hier.</button>' : ''}
+    ${S.kampfOffen > 0 ? '<button class="karte starter-geschenk" id="kampfOffen">⚔️ <b>Ein Kampf gegen den PC wartet!</b> Tippe hier.</button>' : ''}
     ${S.truhenOffen > 0 ? '<button class="karte starter-geschenk" id="truheOffen">🎁 <b>Eine Schatztruhe wartet auf dich!</b> Tippe hier.</button>' : ''}
     <button class="mix" id="mix"><span class="sym">🎲</span><span class="wachsen">Tagesmix<div class="klein" style="color:#fff;font-weight:600">${S.mixTage[heute()] ? '✅ Heute schon geschafft – morgen gibt es wieder Belohnungen' : '10 gemischte Aufgaben aus allen Fächern'}</div>
       <div class="woche">${woche.map(t => `<span class="${t.ja ? 'ja' : ''}" title="${t.name}">${t.ja ? '★' : t.name}</span>`).join('')}</div></span></button>
@@ -226,6 +229,8 @@ function zeigeHome() {
   app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => zeigeFach(b.dataset.f));
   document.getElementById('mix').onclick = () => starteRunde({ art: 'mix' });
   document.getElementById('album').onclick = zeigeAlbum;
+  const kp = document.getElementById('kampfPreis'); if (kp) kp.onclick = () => zeigeKampfPreis(zeigeHome);
+  const ko = document.getElementById('kampfOffen'); if (ko) ko.onclick = () => zeigeKampfWahl(zeigeHome);
   const to = document.getElementById('truheOffen'); if (to) to.onclick = () => zeigeTruhe(zeigeHome);
   const sw = document.getElementById('starterWahl'); if (sw) sw.onclick = () => zeigeStarterWahl(zeigeHome);
   app.querySelectorAll('[data-team]').forEach(b => b.onclick = () => zeigeWesenDetail(b.dataset.team));
@@ -258,7 +263,7 @@ function zeigeFach(fach) {
   const themen = Inhalte.themen(fach, S.klasse);
   seite(kopfleiste(`${f.symbol} ${f.name} · ${S.klasse}. Klasse`, true) +
     (fach === 'englisch' && 'speechSynthesis' in window && !Ton.stimmeEn() ? '<div class="karte" style="background:#fff4dc">🔈 <b>Für Eltern:</b> Auf diesem Gerät fehlt eine <b>englische Stimme</b>, darum klingen die englischen Wörter falsch. Am einfachsten im <b>Edge-Browser</b> öffnen (dort gibt es englische Online-Stimmen). Oder in Windows: <i>Einstellungen → Zeit und Sprache → Sprache → Sprache hinzufügen → Englisch (Vereinigtes Königreich)</i> mit „Sprachausgabe“. Am Tablet: <i>Einstellungen → Text-in-Sprache</i> → englische Stimme laden.</div>' : '') +
-    (themen.length ? `<p class="klein" style="margin:0 4px 10px">🎁 ${rundenText(bisStarter(fach), 'gute Runde', 'gute Runden').replace('noch', 'Noch')} in ${f.kurz}, dann darfst du dir ein Starter-Lernmon aussuchen!${TRUHEN_FAECHER.includes(fach) ? `<br>🗝️ ${rundenText(bisTruhe(fach), 'fehlerfreie Runde', 'fehlerfreie Runden').replace('noch', 'Noch')} in ${f.kurz} bis zur Schatztruhe!` : ''}</p>` : '') +
+    (themen.length ? `<p class="klein" style="margin:0 4px 10px">🎁 ${rundenText(bisStarter(fach), 'gute Runde', 'gute Runden').replace('noch', 'Noch')} in ${f.kurz}, dann darfst du dir ein Starter-Lernmon aussuchen!${TRUHEN_FAECHER.includes(fach) ? `<br>🗝️ ${rundenText(bisTruhe(fach), 'fehlerfreie Runde', 'fehlerfreie Runden').replace('noch', 'Noch')} in ${f.kurz} bis zur Schatztruhe!` : ''}${KAMPF_FAECHER.includes(fach) ? `<br>⚔️ ${rundenText(bisKampf(), 'gute Runde', 'gute Runden').replace('noch', 'Noch')} in Mathe oder Deutsch bis zum Freundschaftskampf!` : ''}</p>` : '') +
     (themen.length ? '' : '<div class="karte">Für diese Klasse gibt es hier noch keine Übungen.</div>') +
     themen.map((t, i) => {
       const max = t.uebungen.length * 3, s = t.uebungen.reduce((a, u) => a + (S.sterne[u.id] || 0), 0);
@@ -452,7 +457,7 @@ function rundeAuswerten(R) {
   const teamXp = Math.round(xp * 0.4);
   const teamEntw = teamXp ? S.team.filter(k => k !== S.partner).map(k => ({ k, e: xpGeben(k, teamXp) })).filter(x => x.e && x.e.stufeNachher > x.e.stufeVorher) : [];
   const begegnung = sterne >= 1 ? begegnungAuslosen(cfg, sterne) : null;
-  anlassPruefen(cfg, sterne);
+  R.kampfNeu = anlassPruefen(cfg, sterne);
   let karte = null;
   // Karten sind schwerer zu bekommen: erst ab 2 Sternen, seltene nur bei fehlerfreien Runden
   let selt = null;
@@ -509,7 +514,8 @@ function rundeAuswerten(R) {
     if (entw.levelNachher > entw.levelVorher) { document.getElementById('lvtext').innerHTML = `<b>Level ${entw.levelNachher}!</b> 🎉`; Ton.funkeln(); }
   }, 600);
   document.getElementById('weiter').onclick = () => {
-    const starter = () => S.starterOffen.length ? zeigeStarterWahl(() => zurueckNachRunde(cfg)) : zurueckNachRunde(cfg);
+    const kampf = () => S.kampfOffen > 0 && R.kampfNeu ? zeigeKampfWahl(() => zurueckNachRunde(cfg)) : zurueckNachRunde(cfg);
+    const starter = () => S.starterOffen.length ? zeigeStarterWahl(kampf) : kampf();
     const nachher = () => S.truhenOffen > 0 ? zeigeTruhe(starter) : starter();
     const ende = () => begegnung ? zeigeBegegnung(begegnung, nachher) : nachher();
     // Entwicklungen nacheinander zeigen: zuerst der Partner, dann das Team
@@ -545,6 +551,7 @@ function naechsteBelohnungenHtml(kurz = false) {
   ];
   const nf = naechstesStarterFach();
   zeilen.push(['🎁', 'Starter aussuchen', rundenText(nf.n, 'gute Runde', 'gute Runden') + ' in ' + nf.f.kurz]);
+  zeilen.push(['⚔️', 'Freundschaftskampf', rundenText(bisKampf(), 'gute Runde', 'gute Runden') + ' in Mathe oder Deutsch']);
   for (const f of TRUHEN_FAECHER) zeilen.push(['🗝️', 'Schatztruhe', rundenText(bisTruhe(f), 'fehlerfreie Runde', 'fehlerfreie Runden') + ' in ' + fachInfo(f).kurz]);
   if (!kurz) zeilen.push(['🍬', 'Leckerli', 'jede fehlerfreie Runde']);
   if (!kurz) zeilen.push(['💠', 'Megastein', rundenText(bisMega, 'neue Übung', 'neue Übungen') + ' mit 3 Sternen']);
@@ -615,8 +622,13 @@ const STARTER_ZIELE = [5, 15, 30, 50], STARTER_WEITER = 25, STARTER_TAGE = 7, ST
 function istStarterZiel(n) { const max = STARTER_ZIELE[STARTER_ZIELE.length - 1]; return STARTER_ZIELE.includes(n) || (n > max && (n - max) % STARTER_WEITER === 0); }
 function bisStarter(fach) { const n = S.anlass.faecher[fach] || 0; let d = 1; while (!istStarterZiel(n + d)) d++; return d; }
 function naechstesStarterFach() { return FAECHER.map(f => ({ f, n: bisStarter(f.key) })).reduce((a, b) => b.n < a.n ? b : a); }
+// Gibt zurück, ob gerade ein neuer Freundschaftskampf dazugekommen ist
 function anlassPruefen(cfg, sterne) {
-  const A = S.anlass;
+  const A = S.anlass; let kampfNeu = false;
+  if (sterne >= 2 && KAMPF_FAECHER.includes(cfg.fach)) {
+    S.kampfRunden = (S.kampfRunden || 0) + 1;
+    if (S.kampfRunden % KAMPF_ZIEL === 0) { S.kampfOffen = (S.kampfOffen || 0) + 1; kampfNeu = true; }
+  }
   if (sterne >= 2 && cfg.art !== 'mix') {
     const n = A.faecher[cfg.fach] = (A.faecher[cfg.fach] || 0) + 1;
     if (istStarterZiel(n)) S.starterOffen.push(`${n} gute Runden in ${fachInfo(cfg.fach).name}`);
@@ -629,6 +641,7 @@ function anlassPruefen(cfg, sterne) {
     A.letzterTag = heute(); A.tage++;
     if (A.tage % STARTER_TAGE === 0) S.starterOffen.push(`${A.tage} Tage fleißig geübt`);
   }
+  return kampfNeu;
 }
 // Zur Wahl stehen zuerst die Starter, dann andere normale Lernmons. Hat er eines schon, bekommt es die Glanz-Farbe.
 function starterKandidaten() {
