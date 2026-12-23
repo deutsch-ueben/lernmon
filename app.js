@@ -9,6 +9,8 @@ function neuerStand() {
   return {
     version: 1, klasse: null, partner: null, wesen: {}, leckerli: 0, sterne: {}, gespielt: {},
     verlauf: [], fehler: [], schreibheft: [], mixTage: {}, neuesLob: 0, spitznamen: {}, team: [], karten: [], perfekt: 0, glueck: 0, neueDreier: 0, megaSteine: 0, fang: 0, letztesElement: null, letztesKartenElement: null,
+    anlass: { faecher: {}, tage: 0, letzterTag: null }, starterOffen: [], // Starter-Wahl zu besonderen Anlässen
+    fehlerfrei: {}, truhenOffen: 0, // Schatztruhe nach je 5 fehlerfreien Runden in Deutsch
     riesen: { ladung: 0, runden: 0 }, // entwVersion NICHT hier: sonst übersprängen alte Spielstände die Übernahme
     einst: { runde: 8, autoVorlesen: null, stimme: '', tempo: 0.9, toene: true },
   };
@@ -108,7 +110,8 @@ const RIESEN_LADUNG = 2, RIESEN_RUNDEN = 3, RIESEN_EXTRA = 3;
 function riesigAktiv() { return !!(S.riesen && S.riesen.runden > 0); }
 function wesenName(key) { if (S.spitznamen && S.spitznamen[key]) return S.spitznamen[key]; const i = wesenInfo(key); return i ? stufenName(i.F, i.stufe) : familie(key).namen[0]; }
 function artName(key) { const i = wesenInfo(key); return i ? stufenName(i.F, i.stufe) : familie(key).namen[0]; }
-function wesenBild(key, stufe) { const i = wesenInfo(key); return zeichneWesen(key, stufe || (i ? i.stufe : 1), { riesig: key === S.partner && riesigAktiv() }); }
+function wesenBild(key, stufe) { const i = wesenInfo(key); return zeichneWesen(key, stufe || (i ? i.stufe : 1), { riesig: key === S.partner && riesigAktiv(), glanz: hatGlanz(key) }); }
+function hatGlanz(key) { return !!(S.wesen[key] && S.wesen[key].glanz); }
 
 // XP geben; liefert {levelVorher, levelNachher, stufeVorher, stufeNachher}
 function xpGeben(key, menge) {
@@ -214,6 +217,8 @@ function zeigeHome() {
         ${naechsteBelohnungenHtml()}
       </div>
     </div>
+    ${(S.starterOffen || []).length ? '<button class="karte starter-geschenk" id="starterWahl">🎁 <b>Du darfst dir ein Starter-Lernmon aussuchen!</b> Tippe hier.</button>' : ''}
+    ${S.truhenOffen > 0 ? '<button class="karte starter-geschenk" id="truheOffen">🎁 <b>Eine Schatztruhe wartet auf dich!</b> Tippe hier.</button>' : ''}
     <button class="mix" id="mix"><span class="sym">🎲</span><span class="wachsen">Tagesmix<div class="klein" style="color:#fff;font-weight:600">${S.mixTage[heute()] ? '✅ Heute schon geschafft – morgen gibt es wieder Belohnungen' : '10 gemischte Aufgaben aus allen Fächern'}</div>
       <div class="woche">${woche.map(t => `<span class="${t.ja ? 'ja' : ''}" title="${t.name}">${t.ja ? '★' : t.name}</span>`).join('')}</div></span></button>
     <div class="raster faecher">${FAECHER.map(f => { const fp = fachFortschritt(f.key); return `<button class="fach" data-f="${f.key}" style="background:${f.farbe}"><span class="sym">${f.symbol}</span>${f.kurz}<div class="fortschritt">⭐ ${fp.s} / ${fp.n}</div></button>`; }).join('')}</div>
@@ -221,6 +226,8 @@ function zeigeHome() {
   app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => zeigeFach(b.dataset.f));
   document.getElementById('mix').onclick = () => starteRunde({ art: 'mix' });
   document.getElementById('album').onclick = zeigeAlbum;
+  const to = document.getElementById('truheOffen'); if (to) to.onclick = () => zeigeTruhe(zeigeHome);
+  const sw = document.getElementById('starterWahl'); if (sw) sw.onclick = () => zeigeStarterWahl(zeigeHome);
   app.querySelectorAll('[data-team]').forEach(b => b.onclick = () => zeigeWesenDetail(b.dataset.team));
   document.getElementById('mappe').onclick = () => zeigeMappe();
   document.getElementById('partnerBild').onclick = () => { Ton.funkeln(); Ton.sprechen(wesenName(S.partner) + ' freut sich, dass du da bist!'); const b = document.getElementById('partnerBild'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); };
@@ -251,6 +258,7 @@ function zeigeFach(fach) {
   const themen = Inhalte.themen(fach, S.klasse);
   seite(kopfleiste(`${f.symbol} ${f.name} · ${S.klasse}. Klasse`, true) +
     (fach === 'englisch' && 'speechSynthesis' in window && !Ton.stimmeEn() ? '<div class="karte" style="background:#fff4dc">🔈 <b>Für Eltern:</b> Auf diesem Gerät fehlt eine <b>englische Stimme</b>, darum klingen die englischen Wörter falsch. Am einfachsten im <b>Edge-Browser</b> öffnen (dort gibt es englische Online-Stimmen). Oder in Windows: <i>Einstellungen → Zeit und Sprache → Sprache → Sprache hinzufügen → Englisch (Vereinigtes Königreich)</i> mit „Sprachausgabe“. Am Tablet: <i>Einstellungen → Text-in-Sprache</i> → englische Stimme laden.</div>' : '') +
+    (themen.length ? `<p class="klein" style="margin:0 4px 10px">🎁 ${rundenText(bisStarter(fach), 'gute Runde', 'gute Runden').replace('noch', 'Noch')} in ${f.kurz}, dann darfst du dir ein Starter-Lernmon aussuchen!${TRUHEN_FAECHER.includes(fach) ? `<br>🗝️ ${rundenText(bisTruhe(fach), 'fehlerfreie Runde', 'fehlerfreie Runden').replace('noch', 'Noch')} in ${f.kurz} bis zur Schatztruhe!` : ''}</p>` : '') +
     (themen.length ? '' : '<div class="karte">Für diese Klasse gibt es hier noch keine Übungen.</div>') +
     themen.map((t, i) => {
       const max = t.uebungen.length * 3, s = t.uebungen.reduce((a, u) => a + (S.sterne[u.id] || 0), 0);
@@ -444,6 +452,7 @@ function rundeAuswerten(R) {
   const teamXp = Math.round(xp * 0.4);
   const teamEntw = teamXp ? S.team.filter(k => k !== S.partner).map(k => ({ k, e: xpGeben(k, teamXp) })).filter(x => x.e && x.e.stufeNachher > x.e.stufeVorher) : [];
   const begegnung = sterne >= 1 ? begegnungAuslosen(cfg, sterne) : null;
+  anlassPruefen(cfg, sterne);
   let karte = null;
   // Karten sind schwerer zu bekommen: erst ab 2 Sternen, seltene nur bei fehlerfreien Runden
   let selt = null;
@@ -500,7 +509,9 @@ function rundeAuswerten(R) {
     if (entw.levelNachher > entw.levelVorher) { document.getElementById('lvtext').innerHTML = `<b>Level ${entw.levelNachher}!</b> 🎉`; Ton.funkeln(); }
   }, 600);
   document.getElementById('weiter').onclick = () => {
-    const ende = () => begegnung ? zeigeBegegnung(begegnung, () => zurueckNachRunde(cfg)) : zurueckNachRunde(cfg);
+    const starter = () => S.starterOffen.length ? zeigeStarterWahl(() => zurueckNachRunde(cfg)) : zurueckNachRunde(cfg);
+    const nachher = () => S.truhenOffen > 0 ? zeigeTruhe(starter) : starter();
+    const ende = () => begegnung ? zeigeBegegnung(begegnung, nachher) : nachher();
     // Entwicklungen nacheinander zeigen: zuerst der Partner, dann das Team
     const liste = (entw.stufeNachher > entw.stufeVorher ? [{ k: S.partner, e: entw }] : []).concat(teamEntw);
     const danach = () => { const x = liste.shift(); if (!x) return riesenNeu ? zeigeRiesenVerwandlung(ende) : ende(); zeigeEntwicklung(x.k, x.e.stufeVorher, x.e.stufeNachher, danach); };
@@ -532,6 +543,9 @@ function naechsteBelohnungenHtml(kurz = false) {
     ['★', 'Glitzerkarte', rundenText(bisGlitzer, 'fehlerfreie Runde', 'fehlerfreie Runden')],
     ['👑', 'Legendäre Karte', rundenText(bisLegendaer, 'fehlerfreie Runde', 'fehlerfreie Runden')],
   ];
+  const nf = naechstesStarterFach();
+  zeilen.push(['🎁', 'Starter aussuchen', rundenText(nf.n, 'gute Runde', 'gute Runden') + ' in ' + nf.f.kurz]);
+  for (const f of TRUHEN_FAECHER) zeilen.push(['🗝️', 'Schatztruhe', rundenText(bisTruhe(f), 'fehlerfreie Runde', 'fehlerfreie Runden') + ' in ' + fachInfo(f).kurz]);
   if (!kurz) zeilen.push(['🍬', 'Leckerli', 'jede fehlerfreie Runde']);
   if (!kurz) zeilen.push(['💠', 'Megastein', rundenText(bisMega, 'neue Übung', 'neue Übungen') + ' mit 3 Sternen']);
   return `<div class="naechstes"><div class="klein" style="font-weight:800;margin-bottom:4px">${kurz ? 'So geht es weiter:' : 'Was kommt als Nächstes?'}</div>${zeilen.map(([i, t, w]) => `<div class="naechst-zeile"><span>${i}</span><span class="wachsen">${t}</span><span class="klein">${w}</span></div>`).join('')}<div class="klein" style="margin-top:4px">Gute Runde = neue Übung mit mind. 2 Sternen · fehlerfrei = alles richtig</div></div>`;
@@ -594,6 +608,92 @@ const MYTHEN = [
   { key: 'kosmona', text: 'in allen 7 Fächern je 5 Übungen schaffen', stand: () => [FAECHER.filter(f => [1, 2, 3, 4].reduce((n, k) => n + Inhalte.themen(f.key, k).reduce((m, t) => m + t.uebungen.filter(u => (S.sterne[u.id] || 0) >= 2).length, 0), 0) >= 5).length, FAECHER.length] },
   { key: 'prismo', text: 'alle normalen Lernmons fangen', stand: () => { const n = FAMILIEN.filter(f => !f.selten && !f.mythisch && ELEMENTE[f.element].fach); return [n.filter(f => S.wesen[f.key]).length, n.length]; } },
 ].map(m => Object.assign(m, { erfuellt() { const [a, b] = m.stand(); return a >= b; } }));
+
+// ---------- Starter-Wahl zu besonderen Anlässen ----------
+// Anlässe: 5, 15, 30, 50 gute Runden in einem Fach (danach alle 25) und jeder 7. Übungstag
+const STARTER_ZIELE = [5, 15, 30, 50], STARTER_WEITER = 25, STARTER_TAGE = 7, STARTER_AUSWAHL = 4;
+function istStarterZiel(n) { const max = STARTER_ZIELE[STARTER_ZIELE.length - 1]; return STARTER_ZIELE.includes(n) || (n > max && (n - max) % STARTER_WEITER === 0); }
+function bisStarter(fach) { const n = S.anlass.faecher[fach] || 0; let d = 1; while (!istStarterZiel(n + d)) d++; return d; }
+function naechstesStarterFach() { return FAECHER.map(f => ({ f, n: bisStarter(f.key) })).reduce((a, b) => b.n < a.n ? b : a); }
+function anlassPruefen(cfg, sterne) {
+  const A = S.anlass;
+  if (sterne >= 2 && cfg.art !== 'mix') {
+    const n = A.faecher[cfg.fach] = (A.faecher[cfg.fach] || 0) + 1;
+    if (istStarterZiel(n)) S.starterOffen.push(`${n} gute Runden in ${fachInfo(cfg.fach).name}`);
+  }
+  if (sterne === 3 && TRUHEN_FAECHER.includes(cfg.fach)) {
+    const n = S.fehlerfrei[cfg.fach] = (S.fehlerfrei[cfg.fach] || 0) + 1;
+    if (n % TRUHE_ZIEL === 0) S.truhenOffen++;
+  }
+  if (sterne >= 1 && A.letzterTag !== heute()) {
+    A.letzterTag = heute(); A.tage++;
+    if (A.tage % STARTER_TAGE === 0) S.starterOffen.push(`${A.tage} Tage fleißig geübt`);
+  }
+}
+// Zur Wahl stehen zuerst die Starter, dann andere normale Lernmons. Hat er eines schon, bekommt es die Glanz-Farbe.
+function starterKandidaten() {
+  const offen = k => !hatGlanz(k);
+  const andere = FAMILIEN.filter(f => !f.selten && !f.mythisch && ELEMENTE[f.element].fach && !STARTER.includes(f.key) && offen(f.key)).map(f => f.key);
+  return STARTER.filter(offen).concat(h.mischen(andere)).slice(0, STARTER_AUSWAHL);
+}
+// Die offene Wahl bleibt gespeichert, bis er sich entschieden hat (auch wenn die App dazwischen geschlossen wird)
+function zeigeStarterWahl(danach) {
+  const grund = S.starterOffen[0], liste = starterKandidaten();
+  if (!liste.length) { S.starterOffen.shift(); S.leckerli += 5; speichern(); zeigeToast('Du hast schon alle Starter mit Glanz! Dafür gibt es 5 🍬'); return danach(); }
+  seite(`<div class="buehne selten-buehne" style="padding-bottom:14px"><h1>🎁 Such dir ein Starter-Lernmon aus!</h1>
+    <p style="font-size:20px"><b>${esc(grund)}</b> – das ist ein besonderer Anlass!</p>
+    <div class="raster vier">${liste.map(k => { const F = familie(k), E = ELEMENTE[F.element], i = wesenInfo(k); return `<button class="karte mitte wesen-wahl" data-k="${k}" style="margin:0"><div class="huepfen">${zeichneWesen(k, i ? i.stufe : 1, { glanz: !!i })}</div><b style="font-size:20px">${esc(i ? wesenName(k) : F.namen[0])}</b><div class="klein">${E.symbol} ${E.name}</div><div class="klein"><b>${i ? '✨ hast du schon: bekommt die Glanz-Farbe' : 'Neu!'}</b></div></button>`; }).join('')}</div></div>`);
+  Ton.fanfare(); konfetti(25);
+  Ton.sprechen(`${grund}! Such dir ein Starter-Lernmon aus!`);
+  app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => starterNehmen(b.dataset.k, danach));
+}
+function starterNehmen(key, danach) {
+  const neu = !S.wesen[key];
+  if (neu) S.wesen[key] = { xp: 0, seit: heute() }; else S.wesen[key].glanz = true;
+  const imTeam = insTeam(key);
+  S.starterOffen.shift(); speichern();
+  const name = wesenName(key), i = wesenInfo(key);
+  const text = neu ? `${name} gehört jetzt dir!` : `${name} hat jetzt eine Glanz-Farbe!`;
+  seite(`<div class="buehne"><h1>${neu ? 'Willkommen!' : '✨ Glanz-Farbe!'}</h1><div class="gross huepfen">${zeichneWesen(key, i.stufe, { glanz: !neu })}</div>
+    <p style="font-size:22px"><b>${esc(text)}</b><br><span class="klein">${imTeam ? 'Es ist in deinem Team. 🎒' : 'Dein Team ist voll, es wartet im Album. 📒'}</span></p>
+    <button class="knopf breit" id="weiter" style="max-width:420px">Weiter ➜</button>
+    ${key === S.partner ? '' : '<button class="knopf weiss breit" id="alsPartner" style="max-width:420px;margin-top:10px">🤝 Als Partner nehmen</button>'}</div>`);
+  Ton.fanfare(); konfetti(40); Ton.sprechen(text);
+  const weiter = () => S.starterOffen.length ? zeigeStarterWahl(danach) : danach();
+  document.getElementById('weiter').onclick = weiter;
+  const p = document.getElementById('alsPartner');
+  if (p) p.onclick = () => { const raus = partnerSetzen(key); zeigeToast(wesenName(key) + ' ist jetzt dein Partner!' + (raus ? ` ${wesenName(raus)} wartet im Album.` : '')); weiter(); };
+}
+
+// ---------- Schatztruhe: nach je 5 fehlerfreien Runden in Deutsch sucht er sich eines von drei Geschenken aus ----------
+const TRUHEN_FAECHER = ['deutsch'], TRUHE_ZIEL = 5, TRUHE_LECKERLI = 10;
+function bisTruhe(fach) { return TRUHE_ZIEL - ((S.fehlerfrei[fach] || 0) % TRUHE_ZIEL); }
+function truheSvg() {
+  return `<svg viewBox="0 0 160 130" width="190" role="img" aria-label="Schatztruhe"><path d="M18 62 q0 -44 62 -44 q62 0 62 44 z" fill="#b5702e" stroke="#6b3d12" stroke-width="4"/><rect x="14" y="60" width="132" height="58" rx="6" fill="#d08a3f" stroke="#6b3d12" stroke-width="4"/><path d="M36 26 V116 M124 26 V116" stroke="#ffcf33" stroke-width="10"/><path d="M14 62 H146" stroke="#6b3d12" stroke-width="5"/><rect x="66" y="50" width="28" height="32" rx="6" fill="#ffcf33" stroke="#8a6200" stroke-width="3"/><circle cx="80" cy="63" r="4.5" fill="#6b3d12"/><path d="M80 64 v10" stroke="#6b3d12" stroke-width="4" stroke-linecap="round"/>${stern(24, 14, 8, '#ffe680')}${stern(140, 16, 10, '#ffe680')}${stern(82, 9, 6, '#ffe680')}</svg>`;
+}
+function zeigeTruhe(danach) {
+  const geschenke = [
+    { sym: '💠', name: '1 Megastein', text: `für eine Mega-Entwicklung ab Level ${MEGA_LEVEL}`, nimm: () => { S.megaSteine = (S.megaSteine || 0) + 1; } },
+    { sym: '★', name: '1 Glitzerkarte', text: 'für deine Kartenmappe', karte: true },
+    { sym: '🍬', name: `${TRUHE_LECKERLI} Leckerli`, text: 'zum Füttern deiner Lernmons', nimm: () => { S.leckerli += TRUHE_LECKERLI; } },
+  ];
+  seite(`<div class="buehne selten-buehne" style="padding-bottom:14px"><h1>🗝️ Eine Schatztruhe!</h1><div class="pop">${truheSvg()}</div>
+    <p style="font-size:20px"><b>${TRUHE_ZIEL} fehlerfreie Runden in Deutsch</b> – das ist spitze!<br>Such dir <b>ein</b> Geschenk aus:</p>
+    <div class="raster truhe">${geschenke.map((g, i) => `<button class="karte mitte wesen-wahl" data-g="${i}" style="margin:0"><div style="font-size:52px;line-height:1.2;color:#e0a100">${g.sym}</div><b style="font-size:20px">${g.name}</b><div class="klein">${g.text}</div></button>`).join('')}</div></div>`);
+  Ton.fanfare(); konfetti(25);
+  Ton.sprechen('Eine Schatztruhe! Such dir ein Geschenk aus!');
+  app.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+    const g = geschenke[+b.dataset.g]; S.truhenOffen--;
+    const weiter = () => S.truhenOffen > 0 ? zeigeTruhe(danach) : danach();
+    if (g.karte) {
+      const k = neueKarte('glitzer', kartenElement({ art: 'mix' }, 'glitzer'));
+      k.neu = !S.karten.some(x => x.f === k.f && x.r === k.r);
+      S.karten.push(Object.assign({}, k, { neu: undefined })); speichern();
+      return zeigeNeueKarte(k, weiter);
+    }
+    g.nimm(); speichern(); Ton.funkeln(); zeigeToast(`${g.sym} ${g.name} – gehört jetzt dir!`); weiter();
+  });
+}
 
 function zeigeBegegnung(b, danach) {
   if (b.leckerli) {
@@ -736,13 +836,13 @@ function zeigeEntwicklung(key, von, nach, danach) {
   const F = familie(key);
   const nv = stufenName(F, von), nn = stufenName(F, nach);
   seite(`<div class="buehne"><h1>${nach === 4 ? '💠 Mega-Entwicklung!' : `Nanu? ${nv} leuchtet!`}</h1>
-    <div class="gross"><div id="wesen">${zeichneWesen(key, von)}</div></div>
+    <div class="gross"><div id="wesen">${zeichneWesen(key, von, { glanz: hatGlanz(key) })}</div></div>
     <p style="font-size:22px" id="ansage">Was passiert da?</p>
     <button class="knopf breit versteckt" id="weiter" style="max-width:420px">Weiter ➜</button></div>`);
   Ton.sprechen(nach === 4 ? `Mega-Entwicklung! ${nv} leuchtet!` : `Nanu? ${nv} leuchtet!`);
   const w = document.getElementById('wesen');
   setTimeout(() => { w.classList.add('weiss-blitz'); Ton.entwicklung(); }, 800);
-  setTimeout(() => { w.innerHTML = zeichneWesen(key, nach); }, 1700);
+  setTimeout(() => { w.innerHTML = zeichneWesen(key, nach, { glanz: hatGlanz(key) }); }, 1700);
   setTimeout(() => {
     w.classList.remove('weiss-blitz'); konfetti(40);
     document.getElementById('ansage').innerHTML = `<b>${nv}</b> hat sich zu <b>${nn}</b> entwickelt! 🎉`;
@@ -755,13 +855,13 @@ function zeigeEntwicklung(key, von, nach, danach) {
 function zeigeRiesenVerwandlung(danach) {
   const key = S.partner, i = wesenInfo(key), name = wesenName(key);
   seite(`<div class="buehne"><h1>⚡ Riesenkraft!</h1>
-    <div class="gross"><div id="wesen" class="riesen-wachsen">${zeichneWesen(key, i.stufe)}</div></div>
+    <div class="gross"><div id="wesen" class="riesen-wachsen">${zeichneWesen(key, i.stufe, { glanz: hatGlanz(key) })}</div></div>
     <p style="font-size:22px" id="ansage">${esc(name)} spürt eine riesige Kraft …</p>
     <button class="knopf breit versteckt" id="weiter" style="max-width:420px">Los geht's ➜</button></div>`);
   Ton.sprechen(`Riesenkraft! ${name} wird riesig!`);
   const w = document.getElementById('wesen');
   setTimeout(() => { w.classList.add('weiss-blitz'); Ton.entwicklung(); }, 800);
-  setTimeout(() => { w.innerHTML = zeichneWesen(key, i.stufe, { riesig: true }); w.classList.add('riesig'); }, 1700);
+  setTimeout(() => { w.innerHTML = zeichneWesen(key, i.stufe, { riesig: true, glanz: hatGlanz(key) }); w.classList.add('riesig'); }, 1700);
   setTimeout(() => {
     w.classList.remove('weiss-blitz'); konfetti(60); Ton.fanfare();
     document.getElementById('ansage').innerHTML = `<b>${esc(name)}</b> ist jetzt <b>RIESIG</b>! 🎉<br>In den nächsten <b>${RIESEN_RUNDEN} Runden</b> bringt <b>jede richtige Antwort ein Leckerli 🍬</b> – und bei „alles richtig“ gibt es ${RIESEN_EXTRA} extra!`;
@@ -806,7 +906,7 @@ function zeigeMappe(filter = 'alle') {
   }
   const filterKnopf = (k, t) => `<button data-filter="${k}" class="${filter === k ? 'an' : ''}">${t}</button>`;
   seite(kopfleiste(`🃏 Kartenmappe · ${verschieden} von ${KARTEN_GESAMT()}`, true) +
-    `<p class="klein">Nach jeder Runde gibt es eine Karte: ● Normal bei einigen Fehlern, ◆ Selten bei wenigen Fehlern, ★ Glitzer, wenn alles richtig war. Jede 5. fehlerfreie Runde bringt eine 👑 Legendäre Karte!</p>
+    `<p class="klein">Für jede fehlerfreie Runde mit einer neuen Übung gibt es eine Karte. Jede ${GLITZER_ZIEL}. bringt eine ★ Glitzerkarte, jede ${LEGENDAER_ZIEL}. eine 👑 Legendäre Karte! Mit wenigen Fehlern gibt es manchmal eine ● Normale Karte.</p>
     <div class="reiter">${filterKnopf('alle', 'Alle')}${filterKnopf('normal', '● Normal')}${filterKnopf('selten', '◆ Selten')}${filterKnopf('glitzer', '★ Glitzer')}${filterKnopf('legendaer', '👑 Legendär')}</div>
     <div class="mappe">${slots}</div>`);
   anZurueck(zeigeHome);
@@ -826,7 +926,7 @@ function zeigeAlbum() {
     <div class="album">${FAMILIEN.map(F => {
       const i = wesenInfo(F.key), E = ELEMENTE[F.element];
       const myth = MYTHEN.find(m => m.key === F.key); const tipp = myth ? `🔮 ${myth.text} (${Math.min(...myth.stand())}/${myth.stand()[1]})` : F.selten ? `✨ selten` : E.fach ? `${E.symbol} ${E.name}` : F.key === 'sternli' ? '🎲 Tagesmix' : '🎲 5 Tage Tagesmix';
-      return i ? `<button class="platz" data-k="${F.key}"><span class="lv">Lv ${i.level}</span>${F.key === S.partner ? '<span class="stern-partner">🤝</span>' : S.team.includes(F.key) ? '<span class="stern-partner">🎒</span>' : ''}${zeichneWesen(F.key, i.stufe)}${esc(wesenName(F.key))}<div class="fach-mini">${E.symbol}${i.stufe === 4 ? ' 💠' : ''}${S.spitznamen[F.key] ? ' ' + stufenName(F, i.stufe) : ''}</div></button>`
+      return i ? `<button class="platz" data-k="${F.key}"><span class="lv">Lv ${i.level}</span>${F.key === S.partner ? '<span class="stern-partner">🤝</span>' : S.team.includes(F.key) ? '<span class="stern-partner">🎒</span>' : ''}${zeichneWesen(F.key, i.stufe, { glanz: hatGlanz(F.key) })}${esc(wesenName(F.key))}<div class="fach-mini">${E.symbol}${hatGlanz(F.key) ? ' ✨' : ''}${i.stufe === 4 ? ' 💠' : ''}${S.spitznamen[F.key] ? ' ' + stufenName(F, i.stufe) : ''}</div></button>`
         : `<div class="platz unbekannt">${zeichneWesen(F.key, 1)}???<div class="fach-mini">${tipp}</div></div>`;
     }).join('')}</div>`);
   anZurueck(zeigeHome);
@@ -835,11 +935,11 @@ function zeigeAlbum() {
 function zeigeWesenDetail(key) {
   const i = wesenInfo(key), F = i.F, E = ELEMENTE[F.element];
   seite(kopfleiste(esc(wesenName(key)), true) + `<div class="karte mitte">
-    <div class="buehne"><div class="gross huepfen" id="gross">${zeichneWesen(key, i.stufe)}</div></div>
+    <div class="buehne"><div class="gross huepfen" id="gross">${zeichneWesen(key, i.stufe, { glanz: hatGlanz(key) })}</div></div>
     <div style="font-size:22px;font-weight:800">${esc(wesenName(key))} · Level ${i.level}</div>
     ${S.spitznamen[key] ? `<div class="klein">Art: ${stufenName(F, i.stufe)}</div>` : ''}
     <div class="zeile" style="justify-content:center;margin:8px 0" id="nameZeile"><button class="knopf weiss" id="nameGeben">✏️ ${S.spitznamen[key] ? 'Namen ändern' : 'Namen geben'}</button></div>
-    <div class="klein">${E.symbol} ${E.name}${E.fach ? ' · Lieblingsfach ' + fachInfo(E.fach).name : ''}</div>
+    <div class="klein">${E.symbol} ${E.name}${E.fach ? ' · Lieblingsfach ' + fachInfo(E.fach).name : ''}${hatGlanz(key) ? ' · ✨ Glanz-Farbe' : ''}</div>
     <div class="balken" style="margin:10px auto;max-width:360px"><div style="width:${Math.round(i.rest / i.noetig * 100)}%"></div></div>
     <div class="klein">${i.stufe < 3 ? `Entwickelt sich ab Level ${ENTWICKLUNG[i.stufe]}` : i.stufe === 4 ? 'Mega-Form 💠' : `Mega-Entwicklung ab Level ${MEGA_LEVEL} mit 💠 Megastein`}</div>
     <div class="zeile" style="justify-content:center;margin:14px 0;flex-wrap:wrap">
@@ -848,7 +948,7 @@ function zeigeWesenDetail(key) {
       <button class="knopf weiss" id="fuettern" ${S.leckerli ? '' : 'disabled'}>🍬 Füttern (+15 XP)</button>
     </div>
     <h3>Entwicklungen</h3>
-    <div class="stufen">${[1, 2, 3, 4].map(s => `<div class="${s <= i.stufe ? '' : 'zu'}">${zeichneWesen(key, s)}${s <= i.stufe ? stufenName(F, s) : '???'}<div class="klein">${s === 1 ? 'Start' : s === 4 ? `💠 Mega ab Level ${MEGA_LEVEL}` : 'ab Level ' + ENTWICKLUNG[s - 1]}</div></div>`).join('')}</div>
+    <div class="stufen">${[1, 2, 3, 4].map(s => `<div class="${s <= i.stufe ? '' : 'zu'}">${zeichneWesen(key, s, { glanz: hatGlanz(key) })}${s <= i.stufe ? stufenName(F, s) : '???'}<div class="klein">${s === 1 ? 'Start' : s === 4 ? `💠 Mega ab Level ${MEGA_LEVEL}` : 'ab Level ' + ENTWICKLUNG[s - 1]}</div></div>`).join('')}</div>
     ${i.stufe === 3 ? `<div class="karte" style="background:#e9f7ff;margin-top:10px">💠 <b>Mega-Entwicklung</b>: ab Level ${MEGA_LEVEL} mit einem Megastein. Du hast <b>${S.megaSteine || 0}</b> Megastein${(S.megaSteine || 0) === 1 ? '' : 'e'}. Einen Megastein gibt es für je ${MEGA_ZIEL} neue Übungen mit 3 Sternen (noch ${MEGA_ZIEL - ((S.neueDreier || 0) % MEGA_ZIEL)}).${i.level >= MEGA_LEVEL && (S.megaSteine || 0) > 0 ? '<div style="margin-top:8px"><button class="knopf" id="mega">💠 Mega-Entwicklung starten!</button></div>' : ''}</div>` : ''}
     <p class="klein">Partner bekommen nach jeder Runde XP. Gefangen am ${new Date(S.wesen[key].seit).toLocaleDateString('de-AT')}.</p></div>`);
   anZurueck(zeigeAlbum);

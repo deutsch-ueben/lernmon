@@ -90,6 +90,8 @@ function zeichneWesen(key, stufe = 1, opt = {}) {
   let c = basis === '#ffffff' ? basis : st === 1 ? mischen(basis, '#ffffff', .25) : st === 2 ? basis : st === 3 ? farbDreh(basis, 12, .9) : farbDreh(basis, -14, .72);
   // Riesenform (nach sehr guten Runden, für ein paar Runden): kräftigere, verschobene Farbe
   if (opt.riesig) c = farbDreh(c === '#ffffff' ? '#f3d2ff' : c, 30, .8);
+  // Glanz-Farbe (ein zweites Mal ausgesuchtes Starter-Lernmon): ganz andere Farbe und Funkelsterne
+  if (opt.glanz) c = c === '#ffffff' ? '#d9c8ff' : farbDreh(c, 150, 1.02);
   const cb = st >= 3 ? mischen(F.bauch, '#ffffff', .15) : F.bauch, ca = F.akzent, cd = dunkler(c === '#ffffff' ? '#e8d9f2' : c, 0.72);
   const rand = c === '#ffffff' ? '#c9b6dd' : cd;
   // Körpermaße je Form und Stufe
@@ -268,6 +270,7 @@ function zeichneWesen(key, stufe = 1, opt = {}) {
     teile.vorne += `<path d="M${wx - 7} ${kopfY + ar * 1.1} l${4} ${5} l${4} ${-5} l${4} ${5}" fill="none" stroke="#ff2d6f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>` +
       `<circle cx="${cx + s * ax}" cy="${kopfY}" r="${ar * 1.35}" fill="none" stroke="#ffe14d" stroke-width="2.5" opacity=".8"/>`;
   }
+  if (opt.glanz) for (const [gx, gy, gr] of [[24, 44, 9], [178, 58, 7], [20, 128, 6], [182, 132, 9], [44, 18, 5], [158, 22, 6]]) teile.vorne += stern(gx, gy, gr, '#fff3a0');
   const trans = opt.riesig ? 'translate(-6 -2) scale(1.06)' : st === 4 ? 'translate(15 20) scale(.85)' : 'translate(9 12) scale(.91)';
   return `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${opt.riesig ? 'Riesen-' : ''}${stufenName(F, st)}"${opt.riesig ? ' style="overflow:visible"' : ''}><g transform="${trans}">${teile.hinten}${teile.koerper}${teile.vorne}</g></svg>`;
 }
